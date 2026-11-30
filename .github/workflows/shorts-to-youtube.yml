@@ -62,9 +62,10 @@ jobs:
           YT_DESCRIPTION_TEMPLATE: ${{ vars.SHORTS_DESCRIPTION }}
           YT_TAGS: ${{ vars.SHORTS_TAGS }}
           REQUIRE_DESCRIPTION_FILE: 'false' # 숏츠는 SHORTS_DESCRIPTION 고정 설명 사용
-          YT_PLAYLIST_ID: ${{ vars.SHORTS_PLAYLIST_ID }}
-          YT_PLAYLIST_MAP: ${{ vars.SHORTS_PLAYLIST_MAP }}
-          PLAYLIST_FROM_FOLDER: ${{ vars.PLAYLIST_FROM_FOLDER }}
+          # 숏츠는 재생목록에 넣지 않음
+          YT_PLAYLIST_ID: ''
+          YT_PLAYLIST_MAP: ''
+          PLAYLIST_FROM_FOLDER: 'false'
           MAX_UPLOADS_PER_RUN: ${{ inputs.max_uploads || vars.SHORTS_MAX_UPLOADS_PER_RUN }}
           MAX_ATTEMPTS: ${{ vars.MAX_ATTEMPTS }}
           MIN_FILE_AGE_MINUTES: ${{ vars.MIN_FILE_AGE_MINUTES }}
