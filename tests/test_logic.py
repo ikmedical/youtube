@@ -71,3 +71,13 @@ def test_fit_thumbnail():
     assert buf.tell() > MAX_BYTES
     data, mime = fit_thumbnail(buf.getvalue(), "image/png")
     assert mime == "image/jpeg" and len(data) <= MAX_BYTES
+
+
+def test_chat_label(monkeypatch):
+    from uploader.chat import Chat
+    monkeypatch.setenv("RUN_LABEL", "숏츠")
+    sent = []
+    c = Chat(None, "1")
+    monkeypatch.setattr("uploader.chat.log.info", lambda fmt, t: sent.append(t))
+    c.send("hi", mention=True)
+    assert sent == ["<users/1>\n[숏츠] hi"]

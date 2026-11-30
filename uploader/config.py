@@ -67,6 +67,8 @@ class Config:
     privacy_status: str
     publish_schedule: str | None
     video_order: str  # created | name
+    schedule_kind: str  # all | shorts | long
+    exclude_folder_ids: set[str]
     category_id: str
     made_for_kids: bool
     title_template: str
@@ -101,6 +103,8 @@ class Config:
             privacy_status=(_env("YT_PRIVACY_STATUS", "private") or "private").lower(),
             publish_schedule=_env("YT_PUBLISH_SCHEDULE", "MON 08:00"),
             video_order=(_env("VIDEO_ORDER", "created") or "created").lower(),
+            schedule_kind=(_env("SCHEDULE_KIND", "all") or "all").lower(),
+            exclude_folder_ids={x.strip() for x in (_env("EXCLUDE_FOLDER_IDS", "") or "").split(",") if x.strip()},
             category_id=_env("YT_CATEGORY_ID", "22") or "22",
             made_for_kids=_bool("YT_MADE_FOR_KIDS", False),
             title_template=_env("YT_TITLE_TEMPLATE", "{stem}") or "{stem}",

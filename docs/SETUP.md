@@ -264,3 +264,42 @@ py -m uploader.get_refresh_token --client-secret client_secret.json --for drive
 | `skip` | 업로드 제외 | 올리지 않을 파일은 행을 추가하고 `drive_file_id` + `skip` 입력 |
 
 다시 올리고 싶은 파일은 status 를 `queued` 로 바꾸면 됩니다.
+
+---
+
+## 숏츠 자동 업로드 (별도 작업)
+
+숏츠는 **"Drive → YouTube 숏츠 업로드"** 작업(`.github/workflows/shorts-to-youtube.yml`)이 따로 처리합니다. 일반 영상 작업과 같은 방식(업로드 → 시트 기록 → 썸네일·재생목록 → 완료 폴더 이동 → Chat 알림)이며, 다른 점은 아래와 같습니다.
+
+| 항목 | 일반 영상 | 숏츠 |
+|---|---|---|
+| 실행 시각 | 매시 7분 | 매시 37분 |
+| 영상 폴더 | `DRIVE_FOLDER_ID` | `SHORTS_DRIVE_FOLDER_ID` |
+| 완료 폴더 | `DONE_FOLDER_ID` | `SHORTS_DONE_FOLDER_ID` |
+| 시트 | 같은 시트의 `uploads` 탭 | 같은 시트의 `shorts` 탭 (자동 생성) |
+| 설명 | 같은 이름 워드 파일 (없으면 보류) | `SHORTS_DESCRIPTION` 고정 설명 (모든 숏츠 동일) |
+| 공개 예약 | 매주 월 08:00, 한 주에 한 개 | **매일** 08:00, 하루에 한 개 (`SHORTS_PUBLISH_SCHEDULE`) |
+| 재생목록 | 폴더 이름 / 설정에 따라 추가 | 넣지 않음 |
+| Chat 머리말 | `[영상]` | `[숏츠]` |
+
+### 설정
+
+**Secrets 또는 Variables**
+- `SHORTS_DRIVE_FOLDER_ID` : 숏츠 영상이 올라오는 공유 드라이브 폴더 ID
+- `SHORTS_DONE_FOLDER_ID` : (선택) 업로드 후 옮길 숏츠 완료 폴더 ID
+
+**Variables**
+| 이름 | 기본값 | 설명 |
+|---|---|---|
+| `SHORTS_DESCRIPTION` | (빈 값) | 모든 숏츠에 들어갈 설명. 여러 줄 입력 가능 |
+| `SHORTS_PUBLISH_SCHEDULE` | `DAILY 08:00` | 매일 공개 시각. 하루에 한 개씩, 비어 있는 다음 날로 예약 |
+| `SHORTS_TITLE_TEMPLATE` | `{stem}` | 제목 형식 (예: `{stem} #shorts`) |
+| `SHORTS_TAGS` | (빈 값) | 태그, 쉼표로 구분 |
+| `SHORTS_INCLUDE_SUBFOLDERS` | `INCLUDE_SUBFOLDERS` 값 | 하위 폴더까지 찾을지 |
+| `SHORTS_MAX_UPLOADS_PER_RUN` | `3` | 한 번 실행에 올릴 최대 개수 |
+
+- 숏츠는 일반 영상과 다른 폴더를 씁니다. (혹시 일반 영상 폴더 안에 두더라도 일반 영상 작업은 숏츠 폴더를 자동으로 건너뜁니다)
+- 같은 이름의 이미지가 있으면 썸네일로 적용을 시도합니다. (YouTube 정책상 숏츠 썸네일은 앱에서만 바꿀 수 있는 경우가 있어 실패하면 경고만 남깁니다)
+- **예약 판단**: 채널의 기존 예약 중 3분 이하 영상만 숏츠 예약으로 봅니다. 그래서 월요일 08:00 일반 영상과 같은 시각의 숏츠가 서로 자리를 막지 않습니다.
+- YouTube 가 숏츠로 인식하려면 **세로(또는 정사각형) 영상, 3분 이하** 여야 합니다.
+- ⚠️ 하루 업로드 한도(약 6개)는 일반 영상과 숏츠가 **함께** 씁니다.

@@ -35,9 +35,13 @@ class Chat:
         self.url = webhook_url
         raw = os.environ.get("CHAT_MENTIONS", "") if mentions is None else mentions
         self.mentions = parse_mentions(raw)
+        # 여러 워크플로(일반/숏츠)가 같은 스페이스로 보낼 때 구분용 머리말
+        label = os.environ.get("RUN_LABEL", "").strip()
+        self.prefix = f"[{label}] " if label else ""
 
     def send(self, text: str, mention: bool = False) -> None:
         """mention=True 일 때만 CHAT_MENTIONS 사람들을 태그 (실패·조치 필요 알림용)."""
+        text = self.prefix + text
         if mention and self.mentions:
             text = " ".join(self.mentions) + "\n" + text
         if not self.url:

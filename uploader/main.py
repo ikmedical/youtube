@@ -94,7 +94,9 @@ def _run(cfg: Config, chat: Chat, tz: ZoneInfo) -> int:
 
     folder = drive.folder_info(cfg.drive_folder_id)
     log.info("대상 폴더: %s", folder.get("name"))
-    exclude = {cfg.done_folder_id} if cfg.done_folder_id else set()
+    exclude = set(cfg.exclude_folder_ids)
+    if cfg.done_folder_id:
+        exclude.add(cfg.done_folder_id)
     videos = drive.list_videos(cfg.drive_folder_id, cfg.include_subfolders, exclude)
     if cfg.video_order == "name":
         videos.sort(key=lambda v: natural_key(v.name))
@@ -175,7 +177,7 @@ def _run(cfg: Config, chat: Chat, tz: ZoneInfo) -> int:
                 if k:
                     occupied.add(k)
         try:
-            for pa in yt.scheduled_publish_times():
+            for pa in yt.scheduled_publish_times(kind=cfg.schedule_kind):
                 k = slot_key(pa, tz)
                 if k:
                     occupied.add(k)

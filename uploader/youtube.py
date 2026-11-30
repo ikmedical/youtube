@@ -15,6 +15,20 @@ RETRIABLE_STATUS = {500, 502, 503, 504}
 QUOTA_REASONS = {"quotaExceeded", "uploadLimitExceeded", "dailyLimitExceeded", "rateLimitExceeded"}
 
 
+SHORTS_MAX_SECONDS = 180
+
+
+def iso_duration_seconds(value: str) -> int | None:
+    """'PT1M5S' → 65. 알 수 없으면 None."""
+    import re
+
+    m = re.fullmatch(r"P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?", value or "")
+    if not m or not value:
+        return None
+    d, h, mi, s = (int(x) if x else 0 for x in m.groups())
+    return d * 86400 + h * 3600 + mi * 60 + s
+
+
 class QuotaExceeded(Exception):
     """오늘 더 이상 업로드할 수 없음 → 이번 실행 중단."""
 
@@ -124,8 +138,11 @@ class YouTube:
                     continue
                 raise
 
-    def scheduled_publish_times(self, max_items: int = 300) -> list[str]:
-        """채널에 이미 공개 예약(publishAt)이 걸린 영상들의 예약 시각(RFC3339) 목록."""
+    def scheduled_publish_times(self, max_items: int = 300, kind: str = "all") -> list[str]:
+        """채널에 이미 공개 예약(publishAt)이 걸린 영상들의 예약 시각(RFC3339) 목록.
+
+        kind: all | shorts(3분 이하) | long(3분 초과) — 숏츠와 일반 영상의 예약을 따로 센다.
+        """
         ch = self.svc.channels().list(part="contentDetails", mine=True).execute()
         items = ch.get("items", [])
         if not items:
@@ -143,11 +160,17 @@ class YouTube:
                 break
         out: list[str] = []
         for i in range(0, len(ids), 50):
-            resp = self.svc.videos().list(part="status", id=",".join(ids[i:i + 50])).execute()
+            resp = self.svc.videos().list(part="status,contentDetails", id=",".join(ids[i:i + 50])).execute()
             for v in resp.get("items", []):
                 pa = v.get("status", {}).get("publishAt")
-                if pa:
-                    out.append(pa)
+                if not pa:
+                    continue
+                if kind != "all":
+                    secs = iso_duration_seconds(v.get("contentDetails", {}).get("duration", ""))
+                    is_short = secs is not None and secs <= SHORTS_MAX_SECONDS
+                    if (kind == "shorts") != is_short:
+                        continue
+                out.append(pa)
         return out
 
     def playlists_by_title(self) -> dict[str, str]:

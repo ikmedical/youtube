@@ -53,3 +53,20 @@ def test_slot_key():
 def test_natural_key():
     from uploader.main import natural_key
     assert sorted(["10강.mp4", "2강.mp4", "1강.mp4"], key=natural_key) == ["1강.mp4", "2강.mp4", "10강.mp4"]
+
+
+def test_daily():
+    d = parse_schedule("DAILY 08:00")
+    assert d == (None, 8, 0) and parse_schedule("매일 18:30") == (None, 18, 30)
+    now = at("2026-11-30T09:00")  # 월요일 09:00 → 오늘 08:00 지남
+    assert next_free_slot(d, KST, set(), now) == at("2026-12-01T08:00")
+    assert next_free_slot(d, KST, {"2026-12-01 08:00", "2026-12-02 08:00"}, now) == at("2026-12-03T08:00")
+    assert next_free_slot(d, KST, set(), at("2026-11-30T06:00")) == at("2026-11-30T08:00")
+
+
+def test_iso_duration():
+    from uploader.youtube import iso_duration_seconds
+    assert iso_duration_seconds("PT59S") == 59
+    assert iso_duration_seconds("PT3M") == 180
+    assert iso_duration_seconds("PT1H2M3S") == 3723
+    assert iso_duration_seconds("") is None
