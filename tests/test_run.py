@@ -62,9 +62,9 @@ class FakeDrive:
 
     moved = []
 
-    def move_bundle(self, v, done):
+    def move_bundle(self, v, done, per_video_folder=True):
         FakeDrive.moved.append((v.name, done))
-        return v.name[:-4]
+        return v.name[:-4] if per_video_folder else ""
 
     def download_bytes(self, fid):
         return b"img-" + fid.encode()
@@ -309,3 +309,14 @@ def test_move_after_upload(monkeypatch):
     FakeDrive.moved = []
     m._run(c, FakeChat(), ZoneInfo("Asia/Seoul"))
     assert FakeDrive.moved == [("v1.mp4", "done")]
+
+
+def test_move_without_subfolder(monkeypatch):
+    setup(monkeypatch)
+    FakeYT.behaviour = {}
+    FakeDrive.moved = []
+    monkeypatch.setattr(FakeDrive, "files", [vid(1)])
+    c = cfg(monkeypatch, DONE_FOLDER_ID="shorts-done", DONE_SUBFOLDER="false")
+    m._run(c, FakeChat(), ZoneInfo("Asia/Seoul"))
+    assert FakeDrive.moved == [("v1.mp4", "shorts-done")]
+    assert any("완료 폴더로 이동함" in t and "'" not in t.split("완료 폴더")[1][:3] for t in FakeChat.msgs)

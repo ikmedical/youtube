@@ -275,7 +275,7 @@ py -m uploader.get_refresh_token --client-secret client_secret.json --for drive
 |---|---|---|
 | 실행 시각 | 매시 7분 | 매시 37분 |
 | 영상 폴더 | `DRIVE_FOLDER_ID` | `SHORTS_DRIVE_FOLDER_ID` |
-| 완료 폴더 | `DONE_FOLDER_ID` | `SHORTS_DONE_FOLDER_ID` |
+| 완료 폴더 | `DONE_FOLDER_ID` 안에 영상 이름 폴더를 만들어 이동 | `SHORTS_DONE_FOLDER_ID` 에 바로 이동 (폴더 안 만듦) |
 | 시트 | 같은 시트의 `uploads` 탭 | 같은 시트의 `shorts` 탭 (자동 생성) |
 | 설명 | 같은 이름 워드 파일 (없으면 보류) | `SHORTS_DESCRIPTION` 고정 설명 (모든 숏츠 동일) |
 | 공개 예약 | 매주 월 08:00, 한 주에 한 개 | **매일** 08:00, 하루에 한 개 (`SHORTS_PUBLISH_SCHEDULE`) |

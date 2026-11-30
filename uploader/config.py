@@ -83,6 +83,7 @@ class Config:
     min_file_age_minutes: int
     after_upload: str  # keep | move
     done_folder_id: str | None
+    done_subfolder: bool
     include_subfolders: bool
     dry_run: bool
     timezone: str
@@ -120,6 +121,7 @@ class Config:
             # DONE_FOLDER_ID 를 넣었으면 기본으로 옮긴다
             after_upload=(_env("AFTER_UPLOAD") or ("move" if _env("DONE_FOLDER_ID") else "keep")).lower(),
             done_folder_id=_env("DONE_FOLDER_ID"),
+            done_subfolder=_bool("DONE_SUBFOLDER", True),
             include_subfolders=_bool("INCLUDE_SUBFOLDERS", False),
             dry_run=_bool("DRY_RUN", False),
             timezone=_env("TIMEZONE", "Asia/Seoul") or "Asia/Seoul",

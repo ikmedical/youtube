@@ -187,10 +187,18 @@ class Drive:
         ).execute()
         return created["id"]
 
-    def move_bundle(self, v: "DriveFile", done_folder_id: str) -> str:
-        """영상 + 설명 파일 + 썸네일을 완료 폴더 안의 '영상 이름' 폴더로 옮긴다. 만든 폴더 이름 반환."""
-        name = os.path.splitext(v.name)[0].strip() or v.name
-        target = self.ensure_folder(name, done_folder_id)
+    def move_bundle(self, v: "DriveFile", done_folder_id: str, per_video_folder: bool = True) -> str:
+        """영상 + 설명 파일 + 썸네일을 완료 폴더로 옮긴다.
+
+        per_video_folder=True 면 완료 폴더 안에 '영상 이름' 폴더를 만들어 그 안에, False 면 완료 폴더에 바로 넣는다.
+        옮긴 위치 설명 반환.
+        """
+        if not per_video_folder:
+            target = done_folder_id
+            name = ""
+        else:
+            name = os.path.splitext(v.name)[0].strip() or v.name
+            target = self.ensure_folder(name, done_folder_id)
         self.move(v, target)
         for extra in (v.description_file, v.thumbnail_file):
             if extra:
