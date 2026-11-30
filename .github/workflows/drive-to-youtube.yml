@@ -72,6 +72,10 @@ jobs:
           INCLUDE_SUBFOLDERS: ${{ vars.INCLUDE_SUBFOLDERS }}
           TIMEZONE: ${{ vars.TIMEZONE }}
           DRY_RUN: ${{ inputs.dry_run && 'true' || 'false' }}
+          # 숏츠는 별도 워크플로(shorts-to-youtube.yml)에서 처리
+          RUN_LABEL: 영상
+          SCHEDULE_KIND: long
+          EXCLUDE_FOLDER_IDS: ${{ format('{0},{1}', secrets.SHORTS_DRIVE_FOLDER_ID || vars.SHORTS_DRIVE_FOLDER_ID, secrets.SHORTS_DONE_FOLDER_ID || vars.SHORTS_DONE_FOLDER_ID) }}
         run: python -m uploader.main
 
       # 공개 저장소는 60일간 활동이 없으면 스케줄이 자동으로 꺼진다.

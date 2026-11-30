@@ -99,7 +99,7 @@ class FakeYT:
     def set_thumbnail(self, video_id, data, mime):
         FakeYT.thumbs.append((video_id, data, mime))
 
-    def scheduled_publish_times(self):
+    def scheduled_publish_times(self, **kw):
         return list(FakeYT.scheduled)
 
     def add_to_playlist(self, video_id, playlist_id):
