@@ -118,7 +118,7 @@ def _run(cfg: Config, chat: Chat, tz: ZoneInfo) -> int:
             if (row is not None and row.status == "success" and not cfg.dry_run
                     and cfg.after_upload == "move" and cfg.done_folder_id):
                 try:
-                    folder_name = drive.move_bundle(v, cfg.done_folder_id)
+                    folder_name = drive.move_bundle(v, cfg.done_folder_id, cfg.done_subfolder)
                     log.info("이전에 올린 %s 를 완료 폴더 '%s' 로 옮김", v.name, folder_name)
                 except Exception as e:  # noqa: BLE001
                     log.warning("완료 폴더 이동 실패 %s: %s", v.name, e)
@@ -285,8 +285,8 @@ def _run(cfg: Config, chat: Chat, tz: ZoneInfo) -> int:
                     notes += f"\n⚠️ 재생목록 추가 실패: {str(e)[:200]}"
             if cfg.after_upload == "move" and cfg.done_folder_id:
                 try:
-                    folder_name = drive.move_bundle(v, cfg.done_folder_id)
-                    notes += f"\n완료 폴더의 '{folder_name}' 폴더로 이동함"
+                    folder_name = drive.move_bundle(v, cfg.done_folder_id, cfg.done_subfolder)
+                    notes += f"\n완료 폴더의 '{folder_name}' 폴더로 이동함" if folder_name else "\n완료 폴더로 이동함"
                 except Exception as e:  # noqa: BLE001
                     notes += f"\n⚠️ 완료 폴더 이동 실패: {e}"
             visibility = (
