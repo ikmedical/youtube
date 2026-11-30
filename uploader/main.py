@@ -88,8 +88,8 @@ def _run(cfg: Config, chat: Chat, tz: ZoneInfo) -> int:
     dcreds = drive_credentials(cfg)
     drive = Drive(dcreds)
     sheet = Sheet(dcreds, cfg.sheet_id, cfg.sheet_tab)
-    if not cfg.dry_run:
-        sheet.ensure_ready()
+    # 탭이 없으면 헤더와 함께 만든다 (dry run 에서도: 빈 탭 생성은 업로드에 영향 없음)
+    sheet.ensure_ready()
     rows = sheet.load()
 
     folder = drive.folder_info(cfg.drive_folder_id)

@@ -176,13 +176,22 @@ class Sheet:
 
     # ---------- 읽기/쓰기 ----------
     def load(self) -> dict[str, Row]:
-        values = (
-            self.svc.spreadsheets()
-            .values()
-            .get(spreadsheetId=self.id, range=f"'{self.tab}'!A2:{LAST_COL}")
-            .execute()
-            .get("values", [])
-        )
+        from googleapiclient.errors import HttpError
+
+        try:
+            values = (
+                self.svc.spreadsheets()
+                .values()
+                .get(spreadsheetId=self.id, range=f"'{self.tab}'!A2:{LAST_COL}")
+                .execute()
+                .get("values", [])
+            )
+        except HttpError as e:
+            # 탭이 아직 없으면 기록 0건으로 본다
+            if e.resp.status == 400 and "Unable to parse range" in str(e):
+                values = []
+            else:
+                raise
         rows: dict[str, Row] = {}
         self._next_row = 2
         for i, vals in enumerate(values):
