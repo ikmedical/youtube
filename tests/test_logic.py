@@ -81,3 +81,21 @@ def test_chat_label(monkeypatch):
     monkeypatch.setattr("uploader.chat.log.info", lambda fmt, t: sent.append(t))
     c.send("hi", mention=True)
     assert sent == ["<users/1>\n[숏츠] hi"]
+
+
+def test_sheet_missing_tab_load():
+    from types import SimpleNamespace
+
+    from googleapiclient.errors import HttpError
+
+    from uploader.sheet import Sheet
+
+    class Exec:
+        def execute(self):
+            raise HttpError(SimpleNamespace(status=400, reason="bad"), b'{"error":{"message":"Unable to parse range: \'shorts\'!A2:Q"}}')
+
+    s = Sheet.__new__(Sheet)
+    s.id, s.tab = "x", "shorts"
+    s.svc = SimpleNamespace(spreadsheets=lambda: SimpleNamespace(values=lambda: SimpleNamespace(get=lambda **k: Exec())))
+    assert s.load() == {}
+    assert s.new_row().row_number == 2
