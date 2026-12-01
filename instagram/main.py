@@ -271,6 +271,7 @@ def _run(cfg: IGConfig, chat: Chat, sleep=time.sleep) -> int:
                 log.info("[DRY RUN] 인스타그램 계정: @%s (IG_USER_ID = %s)", ig.username or "?", ig.user_id())
             except InstagramError as e:
                 log.warning("[DRY RUN] 인스타그램 계정 확인 실패: %s", e)
+                log.info("[DRY RUN] 진단: %s", ig.diagnose())
         for p in todo:
             log.info("[DRY RUN] %s → %s 게시 예정 (%s)\n캡션:\n%s", p.row.get("file_name"),
                      p.due.strftime("%m/%d %H:%M"), p.reason, render_caption(cfg.caption_template, p.row, cfg.description))
