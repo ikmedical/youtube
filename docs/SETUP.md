@@ -382,6 +382,10 @@ Variable `IG_API_HOST` 를 `graph.instagram.com` 으로 설정하면 Instagram �
 
 ### 3) 테스트
 
+**실제로 하나 올려 보기**: Actions → "숏츠 → 인스타그램 릴스 게시" → Run workflow → `test_post` 에 숏츠 **파일 이름**(시트 shorts 탭의 file_name, 확장자는 빼도 됨)을 넣고 실행하면 그 숏츠를 **지금 바로** 게시합니다. (시각·하루 1개 규칙과 시작일을 무시. 이미 인스타에 올라간 숏츠는 거부)
+
+**자동 게시 시작일**: Variable `IG_START_DATE` (기본 `2026-12-04`). 이 날 08:00 부터 자동 게시하고, 그 전에 유튜브에 공개된 숏츠는 자동으로 올리지 않습니다(ig_status=skip).
+
 Actions → **"숏츠 → 인스타그램 릴스 게시"** → Run workflow → `dry_run` 체크 → 로그에서 게시 예정 숏츠와 **캡션**을 확인합니다. (dry run 에서는 시트에 아무것도 기록하지 않습니다)
 
 ### 캡션 / 옵션 (Variables, 모두 선택)

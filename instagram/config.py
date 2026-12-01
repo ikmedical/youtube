@@ -37,6 +37,8 @@ class IGConfig:
     thumb_offset_ms: int | None
     max_wait_minutes: int
     publish_time: str
+    start_date: str | None
+    test_post: str
     publish_window_hours: int
     max_attempts: int
     process_timeout_minutes: int
@@ -65,6 +67,10 @@ class IGConfig:
             # 인스타그램은 하루 1개, 매일 이 시각에만 게시
             publish_time=_env("IG_PUBLISH_TIME", "08:00") or "08:00",
             publish_window_hours=_int("IG_PUBLISH_WINDOW_HOURS", 3),
+            # 이 날짜(YYYY-MM-DD)부터 자동 게시. 그 전에 유튜브에 공개된 숏츠는 자동으로 올리지 않음
+            start_date=_env("IG_START_DATE"),
+            # 수동 테스트: 이 숏츠(파일 이름 또는 drive_file_id)를 지금 바로 게시
+            test_post=_env("IG_TEST_POST", "") or "",
             max_attempts=_int("IG_MAX_ATTEMPTS", 3),
             process_timeout_minutes=_int("IG_PROCESS_TIMEOUT_MINUTES", 15),
             stale_hours=_int("IG_STALE_HOURS", 3),
@@ -83,6 +89,12 @@ class IGConfig:
             assert 0 <= hh < 24 and 0 <= mm < 60
         except (ValueError, AssertionError):
             raise SystemExit("[config] IG_PUBLISH_TIME 은 HH:MM 형식이어야 합니다. 예) 08:00") from None
+        if self.start_date:
+            from datetime import datetime as _dt
+            try:
+                _dt.strptime(self.start_date, "%Y-%m-%d")
+            except ValueError:
+                raise SystemExit("[config] IG_START_DATE 는 YYYY-MM-DD 형식이어야 합니다. 예) 2026-12-04") from None
         if self.upload_mode not in ("auto", "resumable", "url"):
             raise SystemExit("[config] IG_UPLOAD_MODE 는 auto / resumable / url 중 하나여야 합니다.")
         if missing:
