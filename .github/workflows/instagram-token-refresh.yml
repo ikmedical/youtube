@@ -28,7 +28,8 @@ jobs:
           IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
           # 새 토큰을 Secret 에 다시 저장하려면 필요 (이 저장소 Secrets 읽기·쓰기 권한의 fine-grained 토큰)
           GH_PAT: ${{ secrets.GH_PAT }}
-          GOOGLE_CHAT_WEBHOOK_URL: ${{ secrets.GOOGLE_CHAT_WEBHOOK_URL }}
-          CHAT_MENTIONS: ${{ vars.CHAT_MENTIONS }}
+          # 인스타 전용 Chat 스페이스 (비우면 유튜브와 같은 GOOGLE_CHAT_WEBHOOK_URL 사용)
+          GOOGLE_CHAT_WEBHOOK_URL: ${{ secrets.IG_CHAT_WEBHOOK_URL || secrets.GOOGLE_CHAT_WEBHOOK_URL }}
+          CHAT_MENTIONS: ${{ vars.IG_CHAT_MENTIONS || vars.CHAT_MENTIONS }}
           RUN_LABEL: 인스타
         run: python -m instagram.refresh

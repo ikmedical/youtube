@@ -38,19 +38,20 @@ jobs:
         env:
           IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
           GITHUB_TOKEN: ${{ github.token }}
-          # 드라이브·시트·Chat 은 유튜브 작업과 같은 값을 쓴다
+          # 드라이브·시트는 유튜브 작업과 같은 값을 쓴다
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           DRIVE_SERVICE_ACCOUNT_JSON: ${{ secrets.DRIVE_SERVICE_ACCOUNT_JSON }}
           DRIVE_REFRESH_TOKEN: ${{ secrets.DRIVE_REFRESH_TOKEN }}
-          GOOGLE_CHAT_WEBHOOK_URL: ${{ secrets.GOOGLE_CHAT_WEBHOOK_URL }}
-          CHAT_MENTIONS: ${{ vars.CHAT_MENTIONS }}
+          # 인스타 전용 Chat 스페이스 (비우면 유튜브와 같은 GOOGLE_CHAT_WEBHOOK_URL 사용)
+          GOOGLE_CHAT_WEBHOOK_URL: ${{ secrets.IG_CHAT_WEBHOOK_URL || secrets.GOOGLE_CHAT_WEBHOOK_URL }}
+          CHAT_MENTIONS: ${{ vars.IG_CHAT_MENTIONS || vars.CHAT_MENTIONS }}
           SHEET_ID: ${{ secrets.SHEET_ID || vars.SHEET_ID }}
           SHEET_TAB: ${{ vars.SHORTS_SHEET_TAB || 'shorts' }}
           TIMEZONE: ${{ vars.TIMEZONE }}
           # --- variables (옵션, 비우면 기본값) ---
           IG_CAPTION_TEMPLATE: ${{ vars.IG_CAPTION_TEMPLATE }}
-          IG_DESCRIPTION: ${{ vars.IG_DESCRIPTION || vars.SHORTS_DESCRIPTION }}
+          IG_DESCRIPTION: ${{ vars.IG_DESCRIPTION }} # 제목 아래 붙일 문구·해시태그
           IG_SHARE_TO_FEED: ${{ vars.IG_SHARE_TO_FEED }}
           IG_THUMB_OFFSET_MS: ${{ vars.IG_THUMB_OFFSET_MS }}
           IG_MAX_WAIT_MINUTES: ${{ vars.IG_MAX_WAIT_MINUTES }}

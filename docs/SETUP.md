@@ -314,7 +314,7 @@ py -m uploader.get_refresh_token --client-secret client_secret.json --for drive
 [30분마다 GitHub Actions]
    └─ 시트 shorts 탭에서 유튜브 업로드가 끝난 숏츠 중 공개 시각이 다가온 것 선택
    └─ 드라이브에서 영상 다운로드 → 인스타그램에 넘겨 처리 (공개 시각 최대 40분 전부터)
-   └─ 공개 시각(publish_at)이 되면 게시 → 시트 ig_* 칸에 기록 → Chat 알림
+   └─ 공개 시각(publish_at)이 되면 게시 (캡션: 유튜브 제목 + IG_DESCRIPTION) → 시트 ig_* 칸에 기록 → Chat 알림
 ```
 
 - 인스타그램 API 에는 예약 게시 기능이 없어서, 이 작업이 공개 시각까지 기다렸다가 직접 게시합니다.
@@ -334,7 +334,12 @@ py -m uploader.get_refresh_token --client-secret client_secret.json --for drive
    - 이름 `IG_ACCESS_TOKEN`, 값: 방금 복사한 토큰
    - ⚠️ 토큰은 채팅·메일·시트에 붙여 넣지 말고 여기에만 넣으세요.
 
-드라이브·시트·Chat 은 유튜브 작업에 넣은 Secret 을 그대로 씁니다. 추가로 넣을 것은 `IG_ACCESS_TOKEN` (+ 아래 `GH_PAT`) 뿐입니다.
+드라이브·시트는 유튜브 작업에 넣은 Secret 을 그대로 씁니다. 추가로 넣을 것은 `IG_ACCESS_TOKEN` (+ 아래 `GH_PAT`, 선택으로 `IG_CHAT_WEBHOOK_URL`) 입니다.
+
+### 1-1) 인스타 전용 Chat 알림 (선택)
+
+인스타 알림을 다른 Google Chat 스페이스로 받으려면, 그 스페이스에서 웹훅을 만들고(위 6. Google Chat 웹훅과 같은 방법) Secret **`IG_CHAT_WEBHOOK_URL`** 에 넣으세요. 비워 두면 유튜브와 같은 `GOOGLE_CHAT_WEBHOOK_URL` 로 보냅니다.
+태그할 사람도 다르게 하려면 Variable **`IG_CHAT_MENTIONS`** 에 넣으세요(형식은 `CHAT_MENTIONS` 와 같음). 비우면 `CHAT_MENTIONS` 를 씁니다.
 
 ### 2) 토큰 자동 연장 (권장)
 
@@ -358,8 +363,8 @@ Actions → **"숏츠 → 인스타그램 릴스 게시"** → Run workflow → 
 
 | 이름 | 기본값 | 설명 |
 |---|---|---|
-| `IG_CAPTION_TEMPLATE` | `{title}` + 빈 줄 + `{description}` | 캡션 형식. `{title}` 유튜브 제목, `{description}` 아래 설명, `{stem}` 파일 이름, `{youtube_url}` 유튜브 링크 |
-| `IG_DESCRIPTION` | `SHORTS_DESCRIPTION` 값 | 인스타 전용 설명·해시태그. 비우면 유튜브 숏츠 고정 설명을 그대로 씀 |
+| `IG_DESCRIPTION` | (빈 값) | 제목 아래 빈 줄 다음에 붙일 문구·해시태그. 비우면 캡션은 **유튜브 제목만** |
+| `IG_CAPTION_TEMPLATE` | `{title}` + 빈 줄 + `{description}` | 캡션 형식을 바꾸고 싶을 때만. `{title}` 유튜브 제목, `{description}` 위 `IG_DESCRIPTION`, `{stem}` 파일 이름, `{youtube_url}` 유튜브 링크 |
 | `IG_SHARE_TO_FEED` | `true` | 릴스를 프로필 피드에도 표시 |
 | `IG_THUMB_OFFSET_MS` | (빈 값) | 커버로 쓸 장면 위치(밀리초). 예: `1500` |
 | `IG_MAX_WAIT_MINUTES` | `40` | 공개 시각 몇 분 전부터 미리 준비하고 기다릴지 |

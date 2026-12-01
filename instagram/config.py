@@ -49,7 +49,7 @@ class IGConfig:
             api_version=_env("IG_API_VERSION", "v23.0") or "v23.0",
             sheet_id=_env("SHEET_ID"),
             sheet_tab=_env("SHEET_TAB", "shorts") or "shorts",
-            # {title} 유튜브 제목, {description} 숏츠 고정 설명(SHORTS_DESCRIPTION), {stem} 파일 이름, {youtube_url}
+            # {title} 유튜브 제목, {description} IG_DESCRIPTION(해시태그 등), {stem} 파일 이름, {youtube_url}
             caption_template=_env("IG_CAPTION_TEMPLATE", "{title}\n\n{description}") or "{title}\n\n{description}",
             description=_env("IG_DESCRIPTION", "") or "",
             share_to_feed=_bool("IG_SHARE_TO_FEED", True),
