@@ -19,5 +19,7 @@ jobs:
       - name: Send test message
         env:
           GOOGLE_CHAT_WEBHOOK_URL: ${{ secrets.GOOGLE_CHAT_WEBHOOK_URL }}
+          # 실패·조치 필요 알림만 따로 받을 웹훅 (비우면 위 웹훅으로)
+          CHAT_ERROR_WEBHOOK_URL: ${{ secrets.GOOGLE_CHAT_ERROR_WEBHOOK_URL }}
           CHAT_MENTIONS: ${{ vars.CHAT_MENTIONS }}
         run: python -m uploader.test_chat

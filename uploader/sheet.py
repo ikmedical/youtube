@@ -34,9 +34,17 @@ HEADERS = [
     "next_try_date",
     "publish_at",
     "thumbnail_file",
+    # --- 인스타그램 릴스 (instagram/ 작업이 숏츠 탭에 기록) ---
+    "ig_status",
+    "ig_attempts",
+    "ig_started_at",
+    "ig_published_at",
+    "ig_media_id",
+    "ig_url",
+    "ig_error",
 ]
 COL = {name: i for i, name in enumerate(HEADERS)}
-LAST_COL = chr(ord("A") + len(HEADERS) - 1)  # 'L'
+LAST_COL = chr(ord("A") + len(HEADERS) - 1)  # 'X'
 
 RETRYABLE = {"failed", "queued"}
 DONE = {"success", "skip"}

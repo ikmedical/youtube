@@ -1,0 +1,40 @@
+name: 인스타그램 토큰 자동 연장
+# Instagram 로그인 방식(IG_API_HOST=graph.instagram.com)일 때만 동작.
+# 기본(통합 로그인·시스템 사용자 토큰)은 만료되지 않으므로 실행돼도 바로 끝난다.
+
+on:
+  schedule:
+    # 매주 월요일 03:00 UTC (한국 12:00). 토큰은 60일짜리라 주 1회면 충분
+    - cron: "0 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      - name: Refresh token
+        env:
+          IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
+          IG_API_HOST: ${{ vars.IG_API_HOST }}
+          # 새 토큰을 Secret 에 다시 저장하려면 필요 (이 저장소 Secrets 읽기·쓰기 권한의 fine-grained 토큰)
+          GH_PAT: ${{ secrets.GH_PAT }}
+          # 인스타 전용 Chat 스페이스 (비우면 유튜브와 같은 GOOGLE_CHAT_WEBHOOK_URL 사용)
+          GOOGLE_CHAT_WEBHOOK_URL: ${{ secrets.IG_CHAT_WEBHOOK_URL || secrets.GOOGLE_CHAT_WEBHOOK_URL }}
+          # 실패·조치 필요 알림만 따로 받을 웹훅 (비우면 위 웹훅으로)
+          CHAT_ERROR_WEBHOOK_URL: ${{ secrets.IG_CHAT_ERROR_WEBHOOK_URL }}
+          CHAT_MENTIONS: ${{ vars.IG_CHAT_MENTIONS || vars.CHAT_MENTIONS }}
+          RUN_LABEL: ${{ vars.IG_CHAT_LABEL || '서초포낙' }} # 알림 앞머리 [서초포낙]
+        run: python -m instagram.refresh
