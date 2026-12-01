@@ -14,10 +14,13 @@ def main() -> int:
     if not url:
         raise SystemExit("GOOGLE_CHAT_WEBHOOK_URL 이 비어 있습니다.")
     chat = Chat(url)
-    if not chat.mentions:
-        chat.send("🔔 Drive→YouTube 알림 테스트입니다. (CHAT_MENTIONS 가 비어 있어 태그 없음)")
+    chat.send("🔔 Drive→YouTube 알림 테스트 (성공·안내 알림은 여기로 옵니다)")
+    note = "실패·조치 필요 알림은 이 스페이스로 옵니다." if chat.error_url else "실패·조치 필요 알림 테스트입니다."
+    if chat.mentions:
+        note += " 위 사람들이 파란색으로 태그되어 알림이 갔는지 확인해 주세요."
     else:
-        chat.send("🔔 Drive→YouTube 알림 테스트입니다. 실패·조치 필요 알림에서는 이렇게 태그됩니다. 위 사람들이 파란색으로 태그되어 알림이 갔는지 확인해 주세요.", mention=True)
+        note += " (CHAT_MENTIONS 가 비어 있어 태그 없음)"
+    chat.send(f"🔔 {note}", mention=True)
     logging.info("전송한 멘션: %s", " ".join(chat.mentions) or "(없음)")
     return 0
 

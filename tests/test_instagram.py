@@ -208,3 +208,22 @@ def test_wait_until_ready():
     ig.container_status = lambda cid: ("ERROR", "bad video")
     with pytest.raises(InstagramError, match="처리 실패"):
         ig.wait_until_ready("c", sleep=lambda s: None)
+
+
+def test_chat_error_webhook_routing(monkeypatch):
+    import uploader.chat as c
+
+    sent = []
+
+    class R:
+        status_code = 200
+
+    monkeypatch.setattr(c.requests, "post", lambda url, **k: sent.append(url) or R())
+    chat = c.Chat("https://ok", mentions="", error_webhook_url="https://err")
+    chat.send("성공")
+    chat.send("실패", mention=True)
+    assert sent == ["https://ok", "https://err"]
+    sent.clear()
+    chat = c.Chat("https://ok", mentions="", error_webhook_url="")
+    chat.send("실패", mention=True)
+    assert sent == ["https://ok"]

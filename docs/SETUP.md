@@ -99,6 +99,13 @@ py -m uploader.get_refresh_token --client-secret client_secret.json --for drive
 2. 이름 입력(예: `YouTube 업로더`) → 저장 → 생성된 URL 복사 → `GOOGLE_CHAT_WEBHOOK_URL`
    - 웹훅은 Google Workspace 계정에서만 사용할 수 있습니다.
 
+### 6-0. 성공 / 실패 알림을 다른 스페이스로 — 선택
+
+실패·조치 필요 알림만 다른 스페이스에서 받으려면, 그 스페이스에서도 웹훅을 만들어 Secret **`GOOGLE_CHAT_ERROR_WEBHOOK_URL`** 에 넣으세요.
+- 성공·안내 알림 → `GOOGLE_CHAT_WEBHOOK_URL`
+- 실패, 업로드 보류(설명 파일 없음), 썸네일·재생목록 실패 등 **사람 확인이 필요한 알림**(태그가 붙는 알림) → `GOOGLE_CHAT_ERROR_WEBHOOK_URL`
+- 비워 두면 모두 `GOOGLE_CHAT_WEBHOOK_URL` 로 갑니다. "Google Chat 알림 테스트" 작업을 돌리면 두 곳에 각각 테스트 메시지가 갑니다.
+
 ### 6-1. 사람 태그(멘션) — 선택
 
 실패하거나 사람이 조치해야 할 때(업로드 실패, 설명 파일 없음, 설정 오류, 재생목록 추가 실패 등)만 지정한 사람을 태그합니다. 업로드 성공 알림은 태그하지 않습니다.
@@ -340,6 +347,11 @@ py -m uploader.get_refresh_token --client-secret client_secret.json --for drive
 
 인스타 알림을 다른 Google Chat 스페이스로 받으려면, 그 스페이스에서 웹훅을 만들고(위 6. Google Chat 웹훅과 같은 방법) Secret **`IG_CHAT_WEBHOOK_URL`** 에 넣으세요. 비워 두면 유튜브와 같은 `GOOGLE_CHAT_WEBHOOK_URL` 로 보냅니다.
 태그할 사람도 다르게 하려면 Variable **`IG_CHAT_MENTIONS`** 에 넣으세요(형식은 `CHAT_MENTIONS` 와 같음). 비우면 `CHAT_MENTIONS` 를 씁니다.
+
+성공과 실패를 나누려면:
+- 성공 알림(📸 게시 완료, 안내) → **`IG_CHAT_WEBHOOK_URL`**
+- 실패·조치 필요 알림(게시 실패, 토큰 만료·연장 실패 등, 태그가 붙는 알림) → Secret **`IG_CHAT_ERROR_WEBHOOK_URL`**
+- `IG_CHAT_ERROR_WEBHOOK_URL` 을 비우면 실패 알림도 `IG_CHAT_WEBHOOK_URL` 로 갑니다.
 
 ### 2) 토큰 자동 연장 (권장)
 

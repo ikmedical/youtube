@@ -30,6 +30,8 @@ jobs:
           GH_PAT: ${{ secrets.GH_PAT }}
           # 인스타 전용 Chat 스페이스 (비우면 유튜브와 같은 GOOGLE_CHAT_WEBHOOK_URL 사용)
           GOOGLE_CHAT_WEBHOOK_URL: ${{ secrets.IG_CHAT_WEBHOOK_URL || secrets.GOOGLE_CHAT_WEBHOOK_URL }}
+          # 실패·조치 필요 알림만 따로 받을 웹훅 (비우면 위 웹훅으로)
+          CHAT_ERROR_WEBHOOK_URL: ${{ secrets.IG_CHAT_ERROR_WEBHOOK_URL }}
           CHAT_MENTIONS: ${{ vars.IG_CHAT_MENTIONS || vars.CHAT_MENTIONS }}
           RUN_LABEL: 인스타
         run: python -m instagram.refresh
