@@ -1,5 +1,8 @@
 """인스타그램 장기 토큰(60일) 자동 연장. 매주 실행.
 
+Instagram 로그인 방식(IG_API_HOST=graph.instagram.com)일 때만 필요하다.
+통합 로그인의 시스템 사용자 토큰(graph.facebook.com, 기본)은 만료되지 않아 아무것도 하지 않는다.
+
 실행: python -m instagram.refresh
 
 - 연장된 토큰이 기존과 다르면 GH_PAT(이 저장소 Secrets 쓰기 권한이 있는 토큰)로
@@ -32,6 +35,10 @@ def main() -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     chat = Chat(os.environ.get("GOOGLE_CHAT_WEBHOOK_URL"))
     token = os.environ.get("IG_ACCESS_TOKEN", "").strip()
+    host = os.environ.get("IG_API_HOST", "").strip() or "graph.facebook.com"
+    if "graph.instagram.com" not in host:
+        log.info("시스템 사용자 토큰(%s)은 만료되지 않아 연장할 필요가 없습니다.", host)
+        return 0
     if not token:
         log.info("IG_ACCESS_TOKEN 이 아직 없어 건너뜁니다.")
         return 0

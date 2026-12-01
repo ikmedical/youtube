@@ -17,7 +17,7 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: write # 영상을 잠깐 공개 URL 로 올리는 임시 릴리스(instagram-temp)용
+  contents: write # 직접 업로드가 안 될 때만 쓰는 임시 릴리스(instagram-temp)용
   actions: write # keepalive
 
 jobs:
@@ -37,6 +37,8 @@ jobs:
       - name: Publish reels
         env:
           IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
+          # 인스타그램 프로페셔널 계정 ID (비우면 토큰으로 자동으로 찾음)
+          IG_USER_ID: ${{ secrets.IG_USER_ID || vars.IG_USER_ID }}
           GITHUB_TOKEN: ${{ github.token }}
           # 드라이브·시트는 유튜브 작업과 같은 값을 쓴다
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
@@ -61,6 +63,8 @@ jobs:
           IG_MAX_POSTS_PER_RUN: ${{ vars.IG_MAX_POSTS_PER_RUN }}
           IG_MAX_ATTEMPTS: ${{ vars.IG_MAX_ATTEMPTS }}
           IG_API_VERSION: ${{ vars.IG_API_VERSION }}
+          IG_API_HOST: ${{ vars.IG_API_HOST }} # 기본 graph.facebook.com (통합 로그인)
+          IG_UPLOAD_MODE: ${{ vars.IG_UPLOAD_MODE }} # 기본 auto: 직접 업로드, 실패 시 임시 공개 URL
           DRY_RUN: ${{ inputs.dry_run && 'true' || 'false' }}
           RUN_LABEL: 인스타
         run: python -m instagram.main

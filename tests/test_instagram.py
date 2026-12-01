@@ -14,7 +14,8 @@ TZ = ZoneInfo("Asia/Seoul")
 
 def cfg(**kw):
     base = dict(
-        access_token="tok", api_version="v23.0", sheet_id="s", sheet_tab="shorts",
+        access_token="tok", api_version="v23.0", api_host="graph.facebook.com", ig_user_id="1",
+        upload_mode="auto", sheet_id="s", sheet_tab="shorts",
         caption_template="{title}\n\n{description}", description="고정 설명 {stem}",
         share_to_feed=True, thumb_offset_ms=None, max_wait_minutes=40, max_late_hours=24,
         max_posts_per_run=3, max_attempts=3, process_timeout_minutes=15, stale_hours=3,
@@ -122,6 +123,7 @@ class FakeHost:
 
 class FakeIG:
     fail = None
+    resumable_fail = None
     calls = []
 
     def __init__(self, *a):
@@ -136,6 +138,15 @@ class FakeIG:
     def create_reel(self, url, caption, share, thumb):
         FakeIG.calls.append(("create", url, caption))
         return "c1"
+
+    def create_reel_resumable(self, caption, share, thumb):
+        FakeIG.calls.append(("create_resumable", caption))
+        return "c1"
+
+    def upload_file(self, cid, path):
+        if FakeIG.resumable_fail:
+            raise FakeIG.resumable_fail
+        FakeIG.calls.append(("upload", cid))
 
     def wait_until_ready(self, cid, timeout, sleep=None):
         if FakeIG.fail:
@@ -165,14 +176,14 @@ def env(monkeypatch):
     monkeypatch.setattr(m, "Instagram", FakeIG)
     monkeypatch.setattr(m, "drive_credentials", lambda c: None)
     FakeSheet.saved, FakeIG.calls, FakeChat.msgs, FakeHost.deleted = {}, [], [], []
-    FakeIG.fail = None
+    FakeIG.fail = FakeIG.resumable_fail = None
 
 
 def test_run_publishes_and_waits(env):
     now = datetime.now(TZ)
     FakeSheet.rows = [row(2, at(now + timedelta(minutes=20))), row(3, at(now - timedelta(days=5)))]
     slept = []
-    m._run(cfg(), FakeChat(), sleep=slept.append)
+    m._run(cfg(api_host="graph.instagram.com"), FakeChat(), sleep=slept.append)
     assert FakeSheet.saved[2]["ig_status"] == "success"
     assert FakeSheet.saved[2]["ig_url"] == "https://instagram.com/reel/x"
     assert FakeSheet.saved[3]["ig_status"] == "skip"
@@ -185,7 +196,7 @@ def test_run_publishes_and_waits(env):
 def test_run_retries_with_direct_url(env):
     FakeSheet.rows = [row(2, at(datetime.now(TZ) - timedelta(minutes=5)))]
     FakeIG.fail = InstagramError("인스타그램 영상 처리 실패 (ERROR): x")
-    m._run(cfg(), FakeChat(), sleep=lambda s: None)
+    m._run(cfg(upload_mode="url"), FakeChat(), sleep=lambda s: None)
     assert [c[1] for c in FakeIG.calls if c[0] == "create"] == ["https://example/v.mp4", "https://direct/v.mp4"]
     assert FakeSheet.saved[2]["ig_status"] == "success"
 
@@ -197,7 +208,43 @@ def test_run_failure_recorded(env):
     assert FakeSheet.saved[2]["ig_status"] == "failed"
     assert FakeSheet.saved[2]["ig_attempts"] == "1"
     assert FakeChat.msgs[-1][1] is True and "토큰" in FakeChat.msgs[-1][0]
+    assert FakeHost.deleted == []  # 기본(graph.facebook.com)은 직접 업로드라 임시 파일 없음
+
+
+def test_run_resumable_default(env):
+    FakeSheet.rows = [row(2, at(datetime.now(TZ) - timedelta(minutes=5)))]
+    m._run(cfg(), FakeChat(), sleep=lambda s: None)
+    assert [c[0] for c in FakeIG.calls] == ["create_resumable", "upload", "publish"]
+    assert FakeHost.deleted == []
+    assert FakeSheet.saved[2]["ig_status"] == "success"
+
+
+def test_run_resumable_falls_back_to_url(env):
+    FakeSheet.rows = [row(2, at(datetime.now(TZ) - timedelta(minutes=5)))]
+    FakeIG.resumable_fail = InstagramError("영상 직접 업로드 실패: nope", code=1)
+    m._run(cfg(), FakeChat(), sleep=lambda s: None)
+    assert [c[0] for c in FakeIG.calls] == ["create_resumable", "create", "publish"]
     assert FakeHost.deleted == [99]
+    assert FakeSheet.saved[2]["ig_status"] == "success"
+
+
+def test_find_account_by_token():
+    ig = Instagram("t")
+    resp = {
+        "me/accounts": {"data": []},
+        "me/businesses": {"data": [{"id": "b1"}]},
+        "b1/owned_instagram_accounts": {"data": [{"id": "178", "username": "acct"}]},
+        "b1/instagram_accounts": {"data": [{"id": "999", "username": "old"}]},
+        "178": {"id": "178", "username": "acct"},
+    }
+
+    def call(method, path, **p):
+        if path in resp:
+            return resp[path]
+        raise InstagramError("unsupported", code=100)
+
+    ig._call = call
+    assert ig.user_id() == "178" and ig.username == "acct"
 
 
 def test_wait_until_ready():

@@ -26,6 +26,9 @@ def _bool(name: str, default: bool) -> bool:
 class IGConfig:
     access_token: str | None
     api_version: str
+    api_host: str
+    ig_user_id: str | None
+    upload_mode: str  # auto | resumable | url
     sheet_id: str | None
     sheet_tab: str
     caption_template: str
@@ -47,6 +50,10 @@ class IGConfig:
         return cls(
             access_token=_env("IG_ACCESS_TOKEN"),
             api_version=_env("IG_API_VERSION", "v23.0") or "v23.0",
+            # graph.facebook.com: 통합 로그인·시스템 사용자 토큰 / graph.instagram.com: Instagram 로그인 토큰
+            api_host=_env("IG_API_HOST", "graph.facebook.com") or "graph.facebook.com",
+            ig_user_id=_env("IG_USER_ID"),
+            upload_mode=(_env("IG_UPLOAD_MODE", "auto") or "auto").lower(),
             sheet_id=_env("SHEET_ID"),
             sheet_tab=_env("SHEET_TAB", "shorts") or "shorts",
             # {title} 유튜브 제목, {description} IG_DESCRIPTION(해시태그 등), {stem} 파일 이름, {youtube_url}
@@ -70,5 +77,7 @@ class IGConfig:
             missing.append("SHEET_ID")
         if not self.access_token and not self.dry_run:
             missing.append("IG_ACCESS_TOKEN")
+        if self.upload_mode not in ("auto", "resumable", "url"):
+            raise SystemExit("[config] IG_UPLOAD_MODE 는 auto / resumable / url 중 하나여야 합니다.")
         if missing:
             raise SystemExit("[config] 다음 값이 비어 있습니다: " + ", ".join(missing))

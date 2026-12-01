@@ -327,21 +327,36 @@ py -m uploader.get_refresh_token --client-secret client_secret.json --for drive
 - 인스타그램 API 에는 예약 게시 기능이 없어서, 이 작업이 공개 시각까지 기다렸다가 직접 게시합니다.
   GitHub 예약 실행은 늦게 시작할 때가 있어 30분마다 확인하고, 시각이 가까우면 미리 준비해 둡니다. 그래도 실행이 크게 늦으면 몇십 분 늦게 게시될 수 있습니다.
 - 인스타 연동 **전에 이미 공개된 숏츠**(공개 시각이 24시간 넘게 지난 것)는 올리지 않고 시트에 `ig_status=skip` 으로 표시합니다. 그래도 올리려면 그 행의 `ig_status` 를 `failed`, `ig_attempts` 를 `0` 으로 바꾸면 다음 실행에서 올립니다.
-- 인스타그램 로그인 방식 API 는 영상 파일을 직접 받지 않고 **공개 URL** 만 받습니다. 그래서 이 저장소의 `instagram-temp` 릴리스(Releases)에 영상을 무작위 이름으로 잠깐 올렸다가, 인스타그램이 가져가면(보통 1~3분) **바로 삭제**합니다. 이 릴리스는 지우지 마세요.
+- 영상은 Meta 서버로 **직접 업로드**합니다. 혹시 직접 업로드가 안 되면 이 저장소의 `instagram-temp` 릴리스(Releases)에 무작위 이름으로 잠깐 올려 공개 URL 로 넘기고, 인스타그램이 가져가면(보통 1~3분) **바로 삭제**합니다. 이 릴리스가 생기면 지우지 마세요.
 
-### 1) 인스타그램 토큰 발급 (Meta 앱)
+### 1) 인스타그램 토큰 발급 (Meta 앱, 통합 로그인)
 
-준비물: 인스타그램 **프로페셔널(비즈니스/크리에이터) 계정**, Meta 개발자 앱 (Instagram 사용 사례 추가)
+새로 만든 Meta 앱은 **"API setup with Unified login"(통합 로그인)** 만 쓸 수 있습니다. 이 방식의 토큰은 비즈니스 포트폴리오의 **시스템 사용자 액세스 토큰**이라 **만료되지 않습니다.** (페이스북 페이지는 필요 없습니다)
 
-1. [Meta for Developers](https://developers.facebook.com/apps/) → 내 앱 → **Instagram** 사용 사례 → **"Instagram 로그인을 통한 API 설정"(API setup with Instagram login)**
-2. **"액세스 토큰 생성"** 에서 인스타그램 계정을 추가하고 로그인 → 권한 `instagram_business_basic`, `instagram_business_content_publish` 허용
-   - 앱이 "개발 중" 상태면 그 인스타 계정을 앱 역할 → **Instagram 테스터**로 추가하고, 인스타 앱(설정 → 웹사이트 권한 → 앱 및 웹사이트 → 테스터 초대)에서 수락해야 합니다.
-3. **토큰 생성(Generate token)** → 나온 토큰을 복사 (60일짜리 장기 토큰)
-4. GitHub 저장소 → Settings → Secrets and variables → Actions → **New repository secret**
-   - 이름 `IG_ACCESS_TOKEN`, 값: 방금 복사한 토큰
-   - ⚠️ 토큰은 채팅·메일·시트에 붙여 넣지 말고 여기에만 넣으세요.
+준비물: 인스타그램 **프로페셔널(비즈니스/크리에이터) 계정**, **비즈니스 포트폴리오**, Meta 개발자 앱 (Instagram 사용 사례)
 
-드라이브·시트는 유튜브 작업에 넣은 Secret 을 그대로 씁니다. 추가로 넣을 것은 `IG_ACCESS_TOKEN` (+ 아래 `GH_PAT`, 선택으로 `IG_CHAT_WEBHOOK_URL`) 입니다.
+**① 앱 구성 만들기**
+1. [Meta for Developers](https://developers.facebook.com/apps/) → 내 앱 → **Instagram API** 사용 사례 → **API setup with Unified login**
+2. **"새로운 구성 만들기"** → 권한은 `instagram_basic`, `instagram_content_publish` 만 있으면 됩니다. (`ads_*`, 메시지·댓글 권한은 필요 없음) → 비즈니스 자산으로 **Instagram 계정** 선택 → 저장
+
+**② 시스템 사용자 토큰 만들기**
+1. [비즈니스 설정](https://business.facebook.com/settings) → **계정 → Instagram 계정** 에 올릴 인스타 계정이 있는지 확인 (없으면 추가). **계정 → 앱** 에 위 앱도 연결되어 있어야 합니다.
+2. **사용자 → 시스템 사용자** → 추가 (이름 예: `youtube-uploader`, 역할: 관리자)
+3. 그 시스템 사용자 → **자산 할당** → Instagram 계정(콘텐츠 관리 권한 켜기)과 앱(앱 관리 권한) 할당
+4. **새 토큰 생성** → 앱 선택 → 만료: **안 함(Never)** → 권한 `instagram_basic`, `instagram_content_publish` 체크 → 생성 → 토큰 복사
+   - (①의 구성 화면에서 토큰을 바로 만들 수 있으면 그걸 써도 됩니다. 어느 쪽이든 "시스템 사용자 액세스 토큰"이면 됩니다.)
+
+**③ GitHub 에 저장**
+GitHub 저장소 → Settings → Secrets and variables → Actions → **New repository secret**
+- `IG_ACCESS_TOKEN` : 방금 복사한 토큰
+- `IG_USER_ID` : 인스타그램 계정 ID (선택, 아래 참고)
+- ⚠️ 토큰은 채팅·메일·시트에 붙여 넣지 말고 여기에만 넣으세요.
+
+**인스타그램 계정 ID(`IG_USER_ID`) 찾기**
+- 비워 두면 작업이 토큰으로 자동으로 찾습니다. 3) 테스트(dry run)를 돌리면 로그에 `인스타그램 계정: @아이디 (IG_USER_ID = 1784...)` 처럼 나옵니다.
+- 자동으로 못 찾거나 계정이 여러 개면, 그 숫자를 `IG_USER_ID` 에 넣으세요. 비즈니스 설정 → 계정 → Instagram 계정 → 계정을 누르면 나오는 **ID** 도 확인용으로 볼 수 있습니다. (보통 `1784` 로 시작하는 17자리 숫자)
+
+드라이브·시트는 유튜브 작업에 넣은 Secret 을 그대로 씁니다. 추가로 넣을 것은 `IG_ACCESS_TOKEN` (+ 선택 `IG_USER_ID`, `IG_CHAT_WEBHOOK_URL`, `IG_CHAT_ERROR_WEBHOOK_URL`) 입니다.
 
 ### 1-1) 인스타 전용 Chat 알림 (선택)
 
@@ -353,19 +368,15 @@ py -m uploader.get_refresh_token --client-secret client_secret.json --for drive
 - 실패·조치 필요 알림(게시 실패, 토큰 만료·연장 실패 등, 태그가 붙는 알림) → Secret **`IG_CHAT_ERROR_WEBHOOK_URL`**
 - `IG_CHAT_ERROR_WEBHOOK_URL` 을 비우면 실패 알림도 `IG_CHAT_WEBHOOK_URL` 로 갑니다.
 
-### 2) 토큰 자동 연장 (권장)
+### 2) 토큰 연장 — 통합 로그인이면 필요 없음
 
-토큰은 60일 뒤 만료됩니다. **"인스타그램 토큰 자동 연장"** 작업(`instagram-token-refresh.yml`)이 매주 월요일 낮 12시(한국)에 연장합니다.
-연장할 때 토큰 값이 바뀌면 Secret 을 새 값으로 저장해야 하는데, 기본 GitHub 권한으로는 Secret 을 쓸 수 없어 아래 토큰이 필요합니다.
+시스템 사용자 토큰은 만료되지 않아 따로 할 일이 없습니다. 토큰이 취소되거나 권한이 빠지면 게시 실패 알림(태그 포함)으로 알려 드리니, 그때 ②대로 새 토큰을 만들어 `IG_ACCESS_TOKEN` 을 바꿔 넣으면 됩니다.
 
-1. GitHub → 오른쪽 위 프로필 → Settings → Developer settings → Personal access tokens → **Fine-grained tokens** → Generate new token
-2. Repository access: **Only select repositories** → 이 저장소(`youtube`)
-3. Permissions → Repository permissions → **Secrets: Read and write**
-4. 만료일은 가장 길게(또는 No expiration) → 생성 후 복사
-5. 이 저장소 Secrets 에 이름 `GH_PAT` 로 저장
+<details><summary>예전 방식(Instagram 로그인, 60일 토큰)을 쓰는 경우</summary>
 
-`GH_PAT` 가 없거나 연장에 실패하면 Chat 으로 알려 드립니다(태그 포함). 그때는 1)의 방법으로 새 토큰을 받아 `IG_ACCESS_TOKEN` 을 바꿔 넣으면 됩니다.
-처음 토큰을 넣은 직후에는 Actions → "인스타그램 토큰 자동 연장" → Run workflow 로 한 번 돌려 확인해 보세요. (발급 24시간 이후부터 연장됩니다)
+Variable `IG_API_HOST` 를 `graph.instagram.com` 으로 설정하면 Instagram 로그인 방식으로 동작합니다. 이 토큰은 60일 뒤 만료되므로 **"인스타그램 토큰 자동 연장"** 작업(`instagram-token-refresh.yml`)이 매주 월요일 낮 12시(한국)에 연장합니다. 연장 때 토큰 값이 바뀌면 Secret 을 새 값으로 저장하기 위해 `GH_PAT` Secret 이 필요합니다. (GitHub → Settings → Developer settings → Fine-grained tokens → 이 저장소만, 권한 **Secrets: Read and write**)
+통합 로그인(기본)에서는 이 작업이 실행돼도 아무것도 하지 않습니다.
+</details>
 
 ### 3) 테스트
 
@@ -383,6 +394,9 @@ Actions → **"숏츠 → 인스타그램 릴스 게시"** → Run workflow → 
 | `IG_MAX_LATE_HOURS` | `24` | 공개 시각이 이보다 오래 지난 숏츠는 올리지 않음(skip) |
 | `IG_MAX_POSTS_PER_RUN` | `3` | 한 번 실행에 게시할 최대 개수 |
 | `IG_MAX_ATTEMPTS` | `3` | 실패 시 최대 시도 횟수 |
+| `IG_USER_ID` | (자동) | 인스타그램 계정 ID. Secret 으로 넣어도 됨 |
+| `IG_UPLOAD_MODE` | `auto` | `auto`: 직접 업로드, 안 되면 임시 공개 URL / `resumable`: 직접 업로드만 / `url`: 임시 공개 URL 만 |
+| `IG_API_HOST` | `graph.facebook.com` | 예전 Instagram 로그인 토큰을 쓸 때만 `graph.instagram.com` |
 
 - 캡션은 최대 2,200자, 해시태그 30개까지입니다. (인스타그램 제한)
 - 릴스 영상 조건: MP4/MOV, 3초~15분, 300MB 이하, 세로 9:16 권장.

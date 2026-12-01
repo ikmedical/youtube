@@ -1,20 +1,26 @@
-"""Instagram API with Instagram Login (graph.instagram.com) 로 릴스를 게시한다.
+"""Instagram Graph API 로 릴스를 게시한다.
 
-흐름: 컨테이너 생성(video_url) → 처리 완료(FINISHED) 대기 → media_publish
-- Instagram 로그인 방식에서는 영상 파일을 직접 올리는 방법이 없고, 공개 URL(video_url)만 받는다.
-  그래서 temp_host.py 가 영상을 잠깐 공개 URL 로 올려 두고, 처리가 끝나면 바로 지운다.
-- API 자체에는 예약 게시 기능이 없어, 예약 시각에 이 작업이 직접 media_publish 를 호출한다.
+두 가지 연결 방식을 지원한다.
+- graph.facebook.com (기본): 통합 로그인 / 비즈니스용 Facebook 로그인, 시스템 사용자 토큰(만료 없음).
+  영상 파일을 rupload.facebook.com 으로 직접 업로드(resumable)할 수 있다.
+- graph.instagram.com: Instagram 로그인 방식(60일 토큰). 공개 URL(video_url)만 받으므로
+  temp_host.py 가 영상을 잠깐 공개 URL 로 올려 두고 처리가 끝나면 바로 지운다.
+
+흐름: 컨테이너 생성 → (업로드) → 처리 완료(FINISHED) 대기 → media_publish
+API 자체에는 예약 게시 기능이 없어, 예약 시각에 이 작업이 직접 media_publish 를 호출한다.
 """
 from __future__ import annotations
 
 import logging
+import os
 import time
 
 import requests
 
 log = logging.getLogger(__name__)
 
-GRAPH = "https://graph.instagram.com"
+GRAPH = "https://graph.instagram.com"  # 토큰 연장용 (Instagram 로그인 방식)
+RUPLOAD = "https://rupload.facebook.com/ig-api-upload"
 
 
 class InstagramError(RuntimeError):
@@ -30,11 +36,14 @@ class InstagramError(RuntimeError):
 
 
 class Instagram:
-    def __init__(self, access_token: str, api_version: str = "v23.0", session: requests.Session | None = None):
+    def __init__(self, access_token: str, api_version: str = "v23.0", host: str = "graph.facebook.com",
+                 ig_user_id: str | None = None, session: requests.Session | None = None):
         self.token = access_token
-        self.base = f"{GRAPH}/{api_version}"
+        self.version = api_version
+        self.host = host.replace("https://", "").strip("/")
+        self.base = f"https://{self.host}/{api_version}"
         self.http = session or requests.Session()
-        self._user_id: str | None = None
+        self._user_id: str | None = ig_user_id or None
         self.username: str | None = None
 
     # ---------- 공통 ----------
@@ -70,11 +79,64 @@ class Instagram:
 
     # ---------- 계정 ----------
     def user_id(self) -> str:
+        """인스타그램 프로페셔널 계정 ID. IG_USER_ID 가 없으면 토큰으로 찾아본다."""
         if self._user_id is None:
-            me = self._call("GET", "me", fields="user_id,username")
-            self._user_id = str(me.get("user_id") or me["id"])
-            self.username = me.get("username")
+            if "graph.instagram.com" in self.host:
+                me = self._call("GET", "me", fields="user_id,username")
+                self._user_id = str(me.get("user_id") or me["id"])
+                self.username = me.get("username")
+            else:
+                found = self.find_accounts()
+                if len(found) == 1:
+                    self._user_id, self.username = found[0]
+                elif not found:
+                    raise InstagramError(
+                        "토큰으로 인스타그램 계정 ID 를 찾지 못했습니다. IG_USER_ID 를 설정해 주세요 (docs/SETUP.md 참고)."
+                    )
+                else:
+                    names = ", ".join(f"@{u} = {i}" for i, u in found)
+                    raise InstagramError(f"인스타그램 계정이 여러 개입니다. IG_USER_ID 에 하나를 넣어 주세요: {names}")
+        if self.username is None:
+            try:
+                self.username = self._call("GET", self._user_id, fields="username").get("username")
+            except InstagramError as e:
+                if e.token_problem:
+                    raise
+                raise InstagramError(f"IG_USER_ID {self._user_id} 를 읽지 못했습니다(ID 가 틀렸거나 토큰에 이 계정 권한이 없음): {e}") from e
         return self._user_id
+
+    def find_accounts(self) -> list[tuple[str, str]]:
+        """시스템 사용자 토큰으로 접근 가능한 인스타그램 계정 [(ID, username)]"""
+        ids: dict[str, str] = {}
+
+        def add(item: dict) -> None:
+            if item and item.get("id"):
+                ids.setdefault(str(item["id"]), item.get("username", ""))
+
+        def try_call(path: str, **params) -> dict:
+            try:
+                return self._call("GET", path, **params)
+            except InstagramError as e:
+                if e.code == 190:
+                    raise
+                log.info("계정 찾기: %s 조회 안 됨 (%s)", path, e)
+                return {}
+
+        for page in try_call("me/accounts", fields="instagram_business_account{id,username}").get("data", []):
+            add(page.get("instagram_business_account"))
+        if not ids:
+            for biz in try_call("me/businesses", fields="id").get("data", []):
+                for edge in ("owned_instagram_accounts", "instagram_accounts"):
+                    for item in try_call(f"{biz['id']}/{edge}", fields="id,username").get("data", []):
+                        add(item)
+        # 실제로 게시 가능한 계정(IG User 노드로 읽히는 ID)만 남긴다
+        ok: list[tuple[str, str]] = []
+        for i, u in ids.items():
+            info = try_call(i, fields="id,username")
+            if info.get("id"):
+                ok.append((str(info["id"]), info.get("username") or u))
+        log.info("토큰으로 찾은 인스타그램 계정: %s", ", ".join(f"@{u} ({i})" for i, u in ok) or "(없음)")
+        return ok
 
     def publishing_quota(self) -> tuple[int, int] | None:
         """(최근 24시간 게시 수, 한도). 조회 실패 시 None"""
@@ -98,6 +160,50 @@ class Instagram:
         if thumb_offset_ms is not None:
             params["thumb_offset"] = str(thumb_offset_ms)
         return str(self._call("POST", f"{self.user_id()}/media", **params)["id"])
+
+    def create_reel_resumable(self, caption: str, share_to_feed: bool = True,
+                              thumb_offset_ms: int | None = None) -> str:
+        """직접 업로드용 컨테이너 (graph.facebook.com 전용)"""
+        params = {
+            "media_type": "REELS",
+            "upload_type": "resumable",
+            "caption": caption,
+            "share_to_feed": "true" if share_to_feed else "false",
+        }
+        if thumb_offset_ms is not None:
+            params["thumb_offset"] = str(thumb_offset_ms)
+        return str(self._call("POST", f"{self.user_id()}/media", **params)["id"])
+
+    def upload_file(self, container_id: str, path: str) -> None:
+        size = os.path.getsize(path)
+        url = f"{RUPLOAD}/{self.version}/{container_id}"
+        last = ""
+        for attempt in range(3):
+            try:
+                with open(path, "rb") as fh:
+                    r = self.http.post(
+                        url,
+                        data=fh,
+                        headers={"Authorization": f"OAuth {self.token}", "offset": "0", "file_size": str(size)},
+                        timeout=1800,
+                    )
+            except requests.RequestException as e:
+                last = f"네트워크 오류: {e}"
+                time.sleep(10 * (attempt + 1))
+                continue
+            try:
+                data = r.json()
+            except ValueError:
+                data = {}
+            if r.status_code < 300 and data.get("success", True) and "error" not in data:
+                log.info("영상 업로드 완료 (%.1fMB)", size / 1024 / 1024)
+                return
+            err = data.get("debug_info") or data.get("error") or {}
+            last = (err.get("message") if isinstance(err, dict) else str(err)) or r.text[:300]
+            if r.status_code < 500:
+                break
+            time.sleep(10 * (attempt + 1))
+        raise InstagramError(f"영상 직접 업로드 실패: {last}")
 
     def container_status(self, container_id: str) -> tuple[str, str]:
         data = self._call("GET", container_id, fields="status_code,status")

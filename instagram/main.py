@@ -119,6 +119,72 @@ def plan(rows: list[Row], cfg: IGConfig, tz: ZoneInfo, now: datetime) -> tuple[l
     return todo, too_old
 
 
+class ReelUploader:
+    """영상을 인스타그램에 넘겨 처리 완료(FINISHED)된 컨테이너 ID 를 돌려준다.
+
+    - resumable : 영상 파일을 Meta 서버로 직접 업로드 (graph.facebook.com / 통합 로그인)
+    - url       : 이 저장소의 임시 릴리스에 잠깐 올려 공개 URL 로 넘김 (Instagram 로그인 방식, 또는 직접 업로드 실패 시)
+    - auto(기본): graph.facebook.com 이면 resumable 먼저, 실패하면 url
+    """
+
+    def __init__(self, ig: Instagram, cfg: IGConfig, sleep=time.sleep):
+        self.ig = ig
+        self.cfg = cfg
+        self.sleep = sleep
+        mode = cfg.upload_mode
+        if mode == "auto":
+            mode = "url" if "graph.instagram.com" in cfg.api_host else "resumable"
+        self.mode = mode
+        self.fallback = cfg.upload_mode == "auto"
+        self._host: GitHubTempHost | None = None
+
+    @property
+    def host(self) -> GitHubTempHost:
+        if self._host is None:
+            self._host = GitHubTempHost(os.environ.get("GITHUB_TOKEN", ""), os.environ.get("GITHUB_REPOSITORY", ""))
+            left = self._host.cleanup_all()
+            if left:
+                log.info("남아 있던 임시 파일 %d개 정리", left)
+        return self._host
+
+    def _wait(self, container: str) -> None:
+        self.ig.wait_until_ready(container, self.cfg.process_timeout_minutes * 60, sleep=self.sleep)
+
+    def prepare(self, path: str, ext: str, caption: str) -> str:
+        if self.mode == "resumable":
+            try:
+                container = self.ig.create_reel_resumable(caption, self.cfg.share_to_feed, self.cfg.thumb_offset_ms)
+                self.ig.upload_file(container, path)
+            except InstagramError as e:
+                if not self.fallback or e.token_problem:
+                    raise
+                log.warning("직접 업로드 실패(%s) → 공개 URL 방식으로 전환", e)
+                self.mode = "url"
+                return self.prepare(path, ext, caption)
+            self._wait(container)
+            return container
+        return self._prepare_url(path, ext, caption)
+
+    def _prepare_url(self, path: str, ext: str, caption: str) -> str:
+        url, asset_id = self.host.upload(path, ext)
+        try:
+            container = self.ig.create_reel(url, caption, self.cfg.share_to_feed, self.cfg.thumb_offset_ms)
+            try:
+                self._wait(container)
+            except InstagramError as e:
+                # GitHub 다운로드 주소는 실제 파일 주소로 넘겨주는(redirect) 방식이라
+                # 인스타그램이 따라가지 못했을 수 있다 → 실제 파일 주소로 한 번 더
+                direct = self.host.resolve(url)
+                if not direct or direct == url or "처리 실패" not in str(e):
+                    raise
+                log.warning("처리 실패(%s) → 실제 파일 주소로 다시 시도", e)
+                container = self.ig.create_reel(direct, caption, self.cfg.share_to_feed, self.cfg.thumb_offset_ms)
+                self._wait(container)
+            return container
+        finally:
+            self.host.delete(asset_id)
+
+
 def now_str(tz: ZoneInfo) -> str:
     return datetime.now(tz).strftime("%Y-%m-%d %H:%M:%S")
 
@@ -171,6 +237,12 @@ def _run(cfg: IGConfig, chat: Chat, sleep=time.sleep) -> int:
         chat.send(f"ℹ️ 인스타 연동 전에 이미 공개된 숏츠 {len(too_old)}개는 인스타그램에 올리지 않았습니다. (시트 ig_status=skip)")
 
     if cfg.dry_run:
+        if cfg.access_token:
+            try:  # 토큰·계정 ID 확인용
+                ig = Instagram(cfg.access_token, cfg.api_version, cfg.api_host, cfg.ig_user_id)
+                log.info("[DRY RUN] 인스타그램 계정: @%s (IG_USER_ID = %s)", ig.username or "?", ig.user_id())
+            except InstagramError as e:
+                log.warning("[DRY RUN] 인스타그램 계정 확인 실패: %s", e)
         for p in todo[: cfg.max_posts_per_run]:
             log.info("[DRY RUN] %s → %s 게시 예정 (%s)\n캡션:\n%s", p.row.get("file_name"),
                      p.due.strftime("%m/%d %H:%M"), p.reason, render_caption(cfg.caption_template, p.row, cfg.description))
@@ -178,16 +250,13 @@ def _run(cfg: IGConfig, chat: Chat, sleep=time.sleep) -> int:
     if not todo:
         return 0
 
-    ig = Instagram(cfg.access_token, cfg.api_version)
+    ig = Instagram(cfg.access_token, cfg.api_version, cfg.api_host, cfg.ig_user_id)
     ig.user_id()
-    log.info("인스타그램 계정: @%s", ig.username)
+    log.info("인스타그램 계정: @%s (ID %s, %s)", ig.username, ig.user_id(), cfg.api_host)
     quota = ig.publishing_quota()
     if quota:
         log.info("최근 24시간 게시 %d / %d", *quota)
-    host = GitHubTempHost(os.environ.get("GITHUB_TOKEN", ""), os.environ.get("GITHUB_REPOSITORY", ""))
-    left = host.cleanup_all()
-    if left:
-        log.info("남아 있던 임시 파일 %d개 정리", left)
+    uploader = ReelUploader(ig, cfg, sleep)
     drive = Drive(dcreds)
 
     posted = failed = 0
@@ -207,28 +276,13 @@ def _run(cfg: IGConfig, chat: Chat, sleep=time.sleep) -> int:
         tmpdir = tempfile.mkdtemp(prefix="ig-")
         ext = os.path.splitext(name)[1] or ".mp4"
         path = os.path.join(tmpdir, "reel" + ext)
-        asset_id = None
         try:
             drive.download(r.get("drive_file_id"), path)
             size = os.path.getsize(path)
             if size > MAX_REEL_BYTES:
                 raise InstagramError(f"파일이 {size / 1024 / 1024:.0f}MB 로 인스타그램 릴스 한도(300MB)를 넘습니다.")
             caption = render_caption(cfg.caption_template, r, cfg.description)
-            url, asset_id = host.upload(path, ext)
-            container = ig.create_reel(url, caption, cfg.share_to_feed, cfg.thumb_offset_ms)
-            try:
-                ig.wait_until_ready(container, cfg.process_timeout_minutes * 60, sleep=sleep)
-            except InstagramError as e:
-                # GitHub 다운로드 주소는 실제 파일 주소로 한 번 넘겨주는(redirect) 방식이라,
-                # 인스타그램이 그걸 따라가지 못했을 수 있다 → 실제 파일 주소로 한 번 더 시도
-                direct = host.resolve(url)
-                if not direct or direct == url or "처리 실패" not in str(e):
-                    raise
-                log.warning("처리 실패(%s) → 실제 파일 주소로 다시 시도", e)
-                container = ig.create_reel(direct, caption, cfg.share_to_feed, cfg.thumb_offset_ms)
-                ig.wait_until_ready(container, cfg.process_timeout_minutes * 60, sleep=sleep)
-            host.delete(asset_id)
-            asset_id = None
+            container = uploader.prepare(path, ext, caption)
             wait_s = (p.due - datetime.now(tz)).total_seconds()
             if wait_s > 0:
                 log.info("영상 처리 완료. 게시 시각 %s 까지 %d분 대기", p.due.strftime("%H:%M"), int(wait_s // 60) + 1)
@@ -263,8 +317,6 @@ def _run(cfg: IGConfig, chat: Chat, sleep=time.sleep) -> int:
             if isinstance(e, InstagramError) and e.token_problem:
                 break
         finally:
-            if asset_id is not None:
-                host.delete(asset_id)
             try:
                 if os.path.exists(path):
                     os.remove(path)
