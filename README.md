@@ -16,7 +16,10 @@ Google 공유 드라이브 폴더에 올라온 새 영상을 **YouTube 에 자�
   - `.github/workflows/drive-to-youtube.yml` : 매시간 실행 + 수동 실행(dry run 지원)
   - `.github/workflows/setup-sheet.yml` : 관리 시트 최초 생성
   - `.github/workflows/test-chat.yml` : Google Chat 알림·태그 테스트
-- 코드: `uploader/` (Python)
+  - `.github/workflows/shorts-to-youtube.yml` : 숏츠 업로드 (매일 08:00 예약)
+  - `.github/workflows/shorts-to-instagram.yml` : 유튜브에 올라간 숏츠를 같은 시각에 인스타그램 릴스로 게시
+  - `.github/workflows/instagram-token-refresh.yml` : 인스타그램 토큰 주 1회 자동 연장
+- 코드: `uploader/` (유튜브, Python), `instagram/` (인스타그램 릴스)
 - 테스트: `python -m pytest tests`
 
 모든 자격증명은 GitHub Actions **Secrets** 에만 저장하며, 저장소에는 커밋하지 않습니다.

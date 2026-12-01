@@ -303,3 +303,85 @@ py -m uploader.get_refresh_token --client-secret client_secret.json --for drive
 - **예약 판단**: 채널의 기존 예약 중 3분 이하 영상만 숏츠 예약으로 봅니다. 그래서 월요일 08:00 일반 영상과 같은 시각의 숏츠가 서로 자리를 막지 않습니다.
 - YouTube 가 숏츠로 인식하려면 **세로(또는 정사각형) 영상, 3분 이하** 여야 합니다.
 - ⚠️ 하루 업로드 한도(약 6개)는 일반 영상과 숏츠가 **함께** 씁니다.
+
+---
+
+## 인스타그램 릴스 자동 게시 (별도 작업)
+
+**"숏츠 → 인스타그램 릴스 게시"** 작업(`.github/workflows/shorts-to-instagram.yml`, 코드 `instagram/`)이 유튜브에 올라간 숏츠를 **같은 영상으로, 유튜브 공개 시각에 맞춰** 인스타그램 릴스로 게시합니다.
+
+```
+[30분마다 GitHub Actions]
+   └─ 시트 shorts 탭에서 유튜브 업로드가 끝난 숏츠 중 공개 시각이 다가온 것 선택
+   └─ 드라이브에서 영상 다운로드 → 인스타그램에 넘겨 처리 (공개 시각 최대 40분 전부터)
+   └─ 공개 시각(publish_at)이 되면 게시 → 시트 ig_* 칸에 기록 → Chat 알림
+```
+
+- 인스타그램 API 에는 예약 게시 기능이 없어서, 이 작업이 공개 시각까지 기다렸다가 직접 게시합니다.
+  GitHub 예약 실행은 늦게 시작할 때가 있어 30분마다 확인하고, 시각이 가까우면 미리 준비해 둡니다. 그래도 실행이 크게 늦으면 몇십 분 늦게 게시될 수 있습니다.
+- 인스타 연동 **전에 이미 공개된 숏츠**(공개 시각이 24시간 넘게 지난 것)는 올리지 않고 시트에 `ig_status=skip` 으로 표시합니다. 그래도 올리려면 그 행의 `ig_status` 를 `failed`, `ig_attempts` 를 `0` 으로 바꾸면 다음 실행에서 올립니다.
+- 인스타그램 로그인 방식 API 는 영상 파일을 직접 받지 않고 **공개 URL** 만 받습니다. 그래서 이 저장소의 `instagram-temp` 릴리스(Releases)에 영상을 무작위 이름으로 잠깐 올렸다가, 인스타그램이 가져가면(보통 1~3분) **바로 삭제**합니다. 이 릴리스는 지우지 마세요.
+
+### 1) 인스타그램 토큰 발급 (Meta 앱)
+
+준비물: 인스타그램 **프로페셔널(비즈니스/크리에이터) 계정**, Meta 개발자 앱 (Instagram 사용 사례 추가)
+
+1. [Meta for Developers](https://developers.facebook.com/apps/) → 내 앱 → **Instagram** 사용 사례 → **"Instagram 로그인을 통한 API 설정"(API setup with Instagram login)**
+2. **"액세스 토큰 생성"** 에서 인스타그램 계정을 추가하고 로그인 → 권한 `instagram_business_basic`, `instagram_business_content_publish` 허용
+   - 앱이 "개발 중" 상태면 그 인스타 계정을 앱 역할 → **Instagram 테스터**로 추가하고, 인스타 앱(설정 → 웹사이트 권한 → 앱 및 웹사이트 → 테스터 초대)에서 수락해야 합니다.
+3. **토큰 생성(Generate token)** → 나온 토큰을 복사 (60일짜리 장기 토큰)
+4. GitHub 저장소 → Settings → Secrets and variables → Actions → **New repository secret**
+   - 이름 `IG_ACCESS_TOKEN`, 값: 방금 복사한 토큰
+   - ⚠️ 토큰은 채팅·메일·시트에 붙여 넣지 말고 여기에만 넣으세요.
+
+드라이브·시트·Chat 은 유튜브 작업에 넣은 Secret 을 그대로 씁니다. 추가로 넣을 것은 `IG_ACCESS_TOKEN` (+ 아래 `GH_PAT`) 뿐입니다.
+
+### 2) 토큰 자동 연장 (권장)
+
+토큰은 60일 뒤 만료됩니다. **"인스타그램 토큰 자동 연장"** 작업(`instagram-token-refresh.yml`)이 매주 월요일 낮 12시(한국)에 연장합니다.
+연장할 때 토큰 값이 바뀌면 Secret 을 새 값으로 저장해야 하는데, 기본 GitHub 권한으로는 Secret 을 쓸 수 없어 아래 토큰이 필요합니다.
+
+1. GitHub → 오른쪽 위 프로필 → Settings → Developer settings → Personal access tokens → **Fine-grained tokens** → Generate new token
+2. Repository access: **Only select repositories** → 이 저장소(`youtube`)
+3. Permissions → Repository permissions → **Secrets: Read and write**
+4. 만료일은 가장 길게(또는 No expiration) → 생성 후 복사
+5. 이 저장소 Secrets 에 이름 `GH_PAT` 로 저장
+
+`GH_PAT` 가 없거나 연장에 실패하면 Chat 으로 알려 드립니다(태그 포함). 그때는 1)의 방법으로 새 토큰을 받아 `IG_ACCESS_TOKEN` 을 바꿔 넣으면 됩니다.
+처음 토큰을 넣은 직후에는 Actions → "인스타그램 토큰 자동 연장" → Run workflow 로 한 번 돌려 확인해 보세요. (발급 24시간 이후부터 연장됩니다)
+
+### 3) 테스트
+
+Actions → **"숏츠 → 인스타그램 릴스 게시"** → Run workflow → `dry_run` 체크 → 로그에서 게시 예정 숏츠와 **캡션**을 확인합니다. (dry run 에서는 시트에 아무것도 기록하지 않습니다)
+
+### 캡션 / 옵션 (Variables, 모두 선택)
+
+| 이름 | 기본값 | 설명 |
+|---|---|---|
+| `IG_CAPTION_TEMPLATE` | `{title}` + 빈 줄 + `{description}` | 캡션 형식. `{title}` 유튜브 제목, `{description}` 아래 설명, `{stem}` 파일 이름, `{youtube_url}` 유튜브 링크 |
+| `IG_DESCRIPTION` | `SHORTS_DESCRIPTION` 값 | 인스타 전용 설명·해시태그. 비우면 유튜브 숏츠 고정 설명을 그대로 씀 |
+| `IG_SHARE_TO_FEED` | `true` | 릴스를 프로필 피드에도 표시 |
+| `IG_THUMB_OFFSET_MS` | (빈 값) | 커버로 쓸 장면 위치(밀리초). 예: `1500` |
+| `IG_MAX_WAIT_MINUTES` | `40` | 공개 시각 몇 분 전부터 미리 준비하고 기다릴지 |
+| `IG_MAX_LATE_HOURS` | `24` | 공개 시각이 이보다 오래 지난 숏츠는 올리지 않음(skip) |
+| `IG_MAX_POSTS_PER_RUN` | `3` | 한 번 실행에 게시할 최대 개수 |
+| `IG_MAX_ATTEMPTS` | `3` | 실패 시 최대 시도 횟수 |
+
+- 캡션은 최대 2,200자, 해시태그 30개까지입니다. (인스타그램 제한)
+- 릴스 영상 조건: MP4/MOV, 3초~15분, 300MB 이하, 세로 9:16 권장.
+- 인스타그램 API 게시 한도는 계정당 24시간에 50~100개라 하루 1개는 문제없습니다.
+
+### 시트 ig_* 칸
+
+`shorts` 탭 오른쪽에 자동으로 칸이 추가됩니다.
+
+| 칸 | 내용 |
+|---|---|
+| `ig_status` | 비어 있음(대기) / `uploading` / `success` / `failed` / `skip` |
+| `ig_attempts` | 시도 횟수 |
+| `ig_started_at`, `ig_published_at` | 시작·게시 시각 |
+| `ig_media_id`, `ig_url` | 인스타그램 게시물 ID·링크 |
+| `ig_error` | 실패 이유 |
+
+- 어떤 숏츠를 인스타에 올리지 않으려면 `ig_status` 에 `skip` 을 적으세요.
+- 실패한 것을 다시 올리려면 `ig_attempts` 를 `0` 으로 바꾸세요. (`ig_status=failed` 는 그대로 두면 됩니다)

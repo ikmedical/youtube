@@ -1,0 +1,280 @@
+"""유튜브에 올라간 숏츠를 같은 공개 시각에 인스타그램 릴스로 게시한다.
+
+실행: python -m instagram.main
+
+- 대상: 관리 시트 `shorts` 탭에서 YouTube 업로드가 끝난(status=success) 행
+- 게시 시각: 그 행의 publish_at (유튜브 공개 예약 시각). 비어 있으면 바로 게시
+- 시각이 IG_MAX_WAIT_MINUTES 안으로 다가오면 미리 영상을 인스타그램에 넘겨 처리시키고,
+  그 시각까지 기다렸다가 게시한다. (GitHub 예약 실행이 늦게 시작하는 것을 보완)
+- 결과는 같은 행의 ig_* 칸에 기록
+"""
+from __future__ import annotations
+
+import logging
+import os
+import sys
+import tempfile
+import time
+import traceback
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
+
+from uploader.chat import Chat
+from uploader.config import Config as GoogleConfig
+from uploader.drive import Drive
+from uploader.google_auth import drive_credentials
+from uploader.sheet import Row, Sheet
+
+from .api import Instagram, InstagramError
+from .config import IGConfig
+from .temp_host import GitHubTempHost
+
+log = logging.getLogger("instagram")
+
+MAX_REEL_BYTES = 300 * 1024 * 1024
+CAPTION_LIMIT = 2200
+
+
+class _SafeDict(dict):
+    def __missing__(self, key):
+        return "{" + key + "}"
+
+
+def render_caption(template: str, row: Row, description: str) -> str:
+    stem = os.path.splitext(row.get("file_name"))[0]
+    values = _SafeDict(
+        title=row.get("title") or stem,
+        stem=stem,
+        name=row.get("file_name"),
+        youtube_url=row.get("youtube_url"),
+    )
+    desc = (description or "").replace("\\n", "\n").format_map(values)
+    out = template.replace("\\n", "\n").format_map(values).replace("{description}", desc)
+    out = "\n".join(line.rstrip() for line in out.strip().splitlines())
+    while "\n\n\n" in out:
+        out = out.replace("\n\n\n", "\n\n")
+    return out[:CAPTION_LIMIT]
+
+
+def parse_local(value: str, tz: ZoneInfo) -> datetime | None:
+    value = (value or "").strip()
+    if not value:
+        return None
+    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M"):
+        try:
+            return datetime.strptime(value, fmt).replace(tzinfo=tz)
+        except ValueError:
+            pass
+    try:
+        dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        return dt if dt.tzinfo else dt.replace(tzinfo=tz)
+    except ValueError:
+        return None
+
+
+@dataclass
+class Plan:
+    row: Row
+    due: datetime
+    reason: str
+
+
+def plan(rows: list[Row], cfg: IGConfig, tz: ZoneInfo, now: datetime) -> tuple[list[Plan], list[Row]]:
+    """(지금 처리할 행, 너무 오래돼 건너뛸 행)"""
+    todo: list[Plan] = []
+    too_old: list[Row] = []
+    horizon = now + timedelta(minutes=cfg.max_wait_minutes)
+    for r in rows:
+        if r.status != "success" or not r.get("youtube_video_id"):
+            continue  # 아직 유튜브에 안 올라감
+        st = r.get("ig_status").strip().lower()
+        try:
+            attempts = int(r.get("ig_attempts") or 0)
+        except ValueError:
+            attempts = 0
+        if st in ("success", "skip"):
+            continue
+        if st == "uploading":
+            started = parse_local(r.get("ig_started_at"), tz)
+            if started and now - started < timedelta(hours=cfg.stale_hours):
+                continue  # 다른 실행이 처리 중
+            if r.get("ig_media_id"):
+                continue  # 이미 게시됨
+            reason = "이전 실행 중단 → 재시도"
+        elif st == "failed":
+            if attempts >= cfg.max_attempts:
+                continue
+            reason = f"재시도 {attempts + 1}/{cfg.max_attempts}"
+        else:
+            reason = "new" if not st else f"ig_status='{st}'"
+        due = parse_local(r.get("publish_at"), tz) or parse_local(r.get("finished_at"), tz) or now
+        if due > horizon:
+            continue  # 아직 이름
+        if not st and now - due > timedelta(hours=cfg.max_late_hours):
+            too_old.append(r)  # 인스타 연동 전에 이미 공개된 숏츠
+            continue
+        todo.append(Plan(r, due, reason))
+    todo.sort(key=lambda p: (p.due, p.row.row_number))
+    return todo, too_old
+
+
+def now_str(tz: ZoneInfo) -> str:
+    return datetime.now(tz).strftime("%Y-%m-%d %H:%M:%S")
+
+
+def run_url() -> str:
+    server, repo, run_id = (os.environ.get(k) for k in ("GITHUB_SERVER_URL", "GITHUB_REPOSITORY", "GITHUB_RUN_ID"))
+    return f"{server}/{repo}/actions/runs/{run_id}" if server and repo and run_id else ""
+
+
+def main() -> int:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    cfg = IGConfig.from_env()
+    chat = Chat(os.environ.get("GOOGLE_CHAT_WEBHOOK_URL"))
+    if os.environ.get("GITHUB_EVENT_NAME") == "schedule" and not (cfg.access_token and cfg.sheet_id):
+        log.info("IG_ACCESS_TOKEN / SHEET_ID 가 아직 설정되지 않아 예약 실행을 건너뜁니다.")
+        return 0
+    try:
+        cfg.validate()
+        return _run(cfg, chat)
+    except SystemExit as e:
+        chat.send(f"❌ *인스타그램 설정 오류*\n{e}\n{run_url()}", mention=True)
+        raise
+    except InstagramError as e:
+        log.error("인스타그램 오류\n%s", traceback.format_exc())
+        hint = "\n토큰이 만료됐거나 권한이 없습니다. docs/SETUP.md 의 '인스타그램' 부분대로 토큰을 다시 넣어 주세요." if e.token_problem else ""
+        chat.send(f"❌ *인스타그램 실행 실패*\n`{str(e)[:400]}`{hint}\n{run_url()}", mention=True)
+        return 1
+    except Exception as e:  # noqa: BLE001
+        log.error("치명적 오류\n%s", traceback.format_exc())
+        chat.send(f"❌ *인스타그램 실행 실패*\n`{type(e).__name__}: {str(e)[:400]}`\n{run_url()}", mention=True)
+        return 1
+
+
+def _run(cfg: IGConfig, chat: Chat, sleep=time.sleep) -> int:
+    tz = ZoneInfo(cfg.timezone)
+    gcfg = GoogleConfig.from_env()
+    dcreds = drive_credentials(gcfg)
+    sheet = Sheet(dcreds, cfg.sheet_id, cfg.sheet_tab)
+    sheet.ensure_ready()  # ig_* 칸이 없으면 머리글에 추가
+    rows = list(sheet.load().values())
+    now = datetime.now(tz)
+    todo, too_old = plan(rows, cfg, tz, now)
+    log.info("시트 %d행, 인스타 게시 대상 %d개, 오래돼 건너뜀 %d개", len(rows), len(todo), len(too_old))
+
+    if too_old and not cfg.dry_run:
+        for r in too_old:
+            r.set("ig_status", "skip")
+            r.set("ig_error", f"인스타 연동 전 이미 공개된 숏츠({cfg.max_late_hours}시간 지남). 올리려면 이 칸과 ig_status 를 비우세요.")
+            sheet.save(r)
+        chat.send(f"ℹ️ 인스타 연동 전에 이미 공개된 숏츠 {len(too_old)}개는 인스타그램에 올리지 않았습니다. (시트 ig_status=skip)")
+
+    if cfg.dry_run:
+        for p in todo[: cfg.max_posts_per_run]:
+            log.info("[DRY RUN] %s → %s 게시 예정 (%s)\n캡션:\n%s", p.row.get("file_name"),
+                     p.due.strftime("%m/%d %H:%M"), p.reason, render_caption(cfg.caption_template, p.row, cfg.description))
+        return 0
+    if not todo:
+        return 0
+
+    ig = Instagram(cfg.access_token, cfg.api_version)
+    ig.user_id()
+    log.info("인스타그램 계정: @%s", ig.username)
+    quota = ig.publishing_quota()
+    if quota:
+        log.info("최근 24시간 게시 %d / %d", *quota)
+    host = GitHubTempHost(os.environ.get("GITHUB_TOKEN", ""), os.environ.get("GITHUB_REPOSITORY", ""))
+    left = host.cleanup_all()
+    if left:
+        log.info("남아 있던 임시 파일 %d개 정리", left)
+    drive = Drive(dcreds)
+
+    posted = failed = 0
+    for p in todo[: cfg.max_posts_per_run]:
+        r = p.row
+        name = r.get("file_name")
+        try:
+            attempts = int(r.get("ig_attempts") or 0)
+        except ValueError:
+            attempts = 0
+        r.set("ig_status", "uploading")
+        r.set("ig_attempts", attempts + 1)
+        r.set("ig_started_at", now_str(tz))
+        r.set("ig_error", "")
+        sheet.save(r)
+        log.info("▶ %s (%s, 게시 %s)", name, p.reason, p.due.strftime("%m/%d %H:%M"))
+        tmpdir = tempfile.mkdtemp(prefix="ig-")
+        ext = os.path.splitext(name)[1] or ".mp4"
+        path = os.path.join(tmpdir, "reel" + ext)
+        asset_id = None
+        try:
+            drive.download(r.get("drive_file_id"), path)
+            size = os.path.getsize(path)
+            if size > MAX_REEL_BYTES:
+                raise InstagramError(f"파일이 {size / 1024 / 1024:.0f}MB 로 인스타그램 릴스 한도(300MB)를 넘습니다.")
+            caption = render_caption(cfg.caption_template, r, cfg.description)
+            url, asset_id = host.upload(path, ext)
+            container = ig.create_reel(url, caption, cfg.share_to_feed, cfg.thumb_offset_ms)
+            try:
+                ig.wait_until_ready(container, cfg.process_timeout_minutes * 60, sleep=sleep)
+            except InstagramError as e:
+                # GitHub 다운로드 주소는 실제 파일 주소로 한 번 넘겨주는(redirect) 방식이라,
+                # 인스타그램이 그걸 따라가지 못했을 수 있다 → 실제 파일 주소로 한 번 더 시도
+                direct = host.resolve(url)
+                if not direct or direct == url or "처리 실패" not in str(e):
+                    raise
+                log.warning("처리 실패(%s) → 실제 파일 주소로 다시 시도", e)
+                container = ig.create_reel(direct, caption, cfg.share_to_feed, cfg.thumb_offset_ms)
+                ig.wait_until_ready(container, cfg.process_timeout_minutes * 60, sleep=sleep)
+            host.delete(asset_id)
+            asset_id = None
+            wait_s = (p.due - datetime.now(tz)).total_seconds()
+            if wait_s > 0:
+                log.info("영상 처리 완료. 게시 시각 %s 까지 %d분 대기", p.due.strftime("%H:%M"), int(wait_s // 60) + 1)
+                sleep(wait_s)
+            media_id = ig.publish(container)
+            r.set("ig_media_id", media_id)
+            r.set("ig_status", "success")
+            r.set("ig_published_at", now_str(tz))
+            sheet.save(r)
+            link = ig.permalink(media_id)
+            r.set("ig_url", link)
+            sheet.save(r)
+            posted += 1
+            log.info("✔ 게시 완료 %s → %s", name, link or media_id)
+            chat.send(f"📸 *인스타그램 릴스 게시 완료*\n파일: {name}\n{link}")
+        except Exception as e:  # noqa: BLE001
+            log.error("✘ 실패 %s\n%s", name, traceback.format_exc())
+            failed += 1
+            r.set("ig_status", "failed")
+            r.set("ig_error", f"{type(e).__name__}: {str(e)[:450]}")
+            sheet.save(r)
+            n = attempts + 1
+            retry = (
+                f"다음 실행에서 재시도합니다 ({n}/{cfg.max_attempts})."
+                if n < cfg.max_attempts
+                else "최대 재시도 횟수에 도달했습니다. 시트에서 ig_status 를 비우면 다시 시도합니다."
+            )
+            hint = ""
+            if isinstance(e, InstagramError) and e.token_problem:
+                hint = "\n토큰이 만료됐거나 권한이 없습니다. docs/SETUP.md 의 '인스타그램' 부분대로 토큰을 다시 넣어 주세요."
+            chat.send(f"❌ *인스타그램 릴스 게시 실패*\n파일: {name}\n`{str(e)[:300]}`{hint}\n{retry}\n{run_url()}", mention=True)
+            if isinstance(e, InstagramError) and e.token_problem:
+                break
+        finally:
+            if asset_id is not None:
+                host.delete(asset_id)
+            try:
+                if os.path.exists(path):
+                    os.remove(path)
+                os.rmdir(tmpdir)
+            except OSError:
+                pass
+
+    log.info("완료: 게시 %d, 실패 %d", posted, failed)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

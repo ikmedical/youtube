@@ -4,7 +4,7 @@ on:
   pull_request:
   push:
     branches: [main]
-    paths: ["uploader/**", "tests/**", "requirements.txt"]
+    paths: ["uploader/**", "instagram/**", "tests/**", "requirements.txt"]
 
 permissions:
   contents: read
