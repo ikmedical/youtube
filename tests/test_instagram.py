@@ -17,7 +17,7 @@ def cfg(**kw):
         access_token="tok", api_version="v23.0", api_host="graph.facebook.com", ig_user_id="1",
         upload_mode="auto", sheet_id="s", sheet_tab="shorts",
         caption_template="{title}\n\n{description}", description="고정 설명 {stem}",
-        share_to_feed=True, thumb_offset_ms=None, max_wait_minutes=40, publish_time="08:00",
+        share_to_feed=True, thumb_offset_ms=None, max_wait_minutes=40, publish_time="08:00", start_date=None, test_post="",
         publish_window_hours=3, max_attempts=3, process_timeout_minutes=15, stale_hours=3,
         timezone="Asia/Seoul", dry_run=False,
     )
@@ -350,3 +350,24 @@ def test_diagnose_lists_missing_permissions():
     ig._call = lambda method, path, **p: resp[path]
     out = ig.diagnose()
     assert "instagram_content_publish" in out and "빠진 권한" in out
+
+
+
+def test_plan_start_date():
+    c = cfg(start_date="2026-12-04")
+    rows = [row(1, at(D - timedelta(days=1))), row(2, at(D)), row(3, at(D + timedelta(days=1))),
+            row(4, at(D + timedelta(days=2)))]  # D = 12/2
+    todo, old = m.plan(rows, c, TZ, D - timedelta(minutes=10))  # 12/2 07:50 → 아직 시작 전
+    assert todo == [] and [r.row_number for r in old] == [1, 2, 3]
+    todo, _ = m.plan(rows, c, TZ, D + timedelta(days=2, minutes=-10))  # 12/4 07:50
+    assert ids(todo) == [4] and todo[0].due == D + timedelta(days=2)
+
+
+def test_plan_test_post():
+    rows = [row(1, at(D)), row(2, at(D), ig_status="skip")]
+    todo, old = m.plan(rows, cfg(test_post="숏츠2"), TZ, D + timedelta(hours=9))
+    assert ids(todo) == [2] and old == []
+    with pytest.raises(SystemExit):
+        m.plan([row(1, at(D), ig_status="success")], cfg(test_post="숏츠1.mp4"), TZ, D)
+    with pytest.raises(SystemExit):
+        m.plan(rows, cfg(test_post="없는파일"), TZ, D)

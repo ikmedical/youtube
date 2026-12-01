@@ -11,6 +11,10 @@ on:
         description: "게시 없이 대상과 캡션만 확인 (true/false)"
         type: boolean
         default: false
+      test_post:
+        description: "테스트로 지금 바로 올릴 숏츠 파일 이름 (비우면 평소대로 08:00 규칙)"
+        type: string
+        default: ""
 
 concurrency:
   group: shorts-to-instagram
@@ -61,6 +65,9 @@ jobs:
           IG_MAX_WAIT_MINUTES: ${{ vars.IG_MAX_WAIT_MINUTES }}
           IG_PUBLISH_TIME: ${{ vars.IG_PUBLISH_TIME }} # 기본 08:00, 하루 1개
           IG_PUBLISH_WINDOW_HOURS: ${{ vars.IG_PUBLISH_WINDOW_HOURS }}
+          # 자동 게시 시작일. 12/3 까지는 인스타에 이미 예약된 콘텐츠가 있어 12/4 부터 시작
+          IG_START_DATE: ${{ vars.IG_START_DATE || '2026-12-04' }}
+          IG_TEST_POST: ${{ inputs.test_post }}
           IG_MAX_ATTEMPTS: ${{ vars.IG_MAX_ATTEMPTS }}
           IG_API_VERSION: ${{ vars.IG_API_VERSION }}
           IG_API_HOST: ${{ vars.IG_API_HOST }} # 기본 graph.facebook.com (통합 로그인)

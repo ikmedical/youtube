@@ -104,7 +104,14 @@ def plan(rows: list[Row], cfg: IGConfig, tz: ZoneInfo, now: datetime) -> tuple[l
     - 그날 유튜브에 공개되는 숏츠를 우선 올리고, 없으면 밀린 것 중 가장 오래된 것
     - 게시 시각 IG_MAX_WAIT_MINUTES 전부터 준비, 게시 시각 + IG_PUBLISH_WINDOW_HOURS 까지만 게시
     """
+    if cfg.test_post:
+        return plan_test(rows, cfg, now), []
     slot = slot_for(cfg, tz, now)
+    start = None
+    if cfg.start_date:
+        hh, mm = (int(x) for x in cfg.publish_time.split(":"))
+        start = datetime.strptime(cfg.start_date, "%Y-%m-%d").replace(hour=hh, minute=mm, tzinfo=tz)
+        slot = max(slot, start)  # 시작일 전에는 자동 게시하지 않음
     first_time = not any(r.get("ig_status").strip() for r in rows)
     too_old: list[Row] = []
     candidates: list[tuple[datetime, Row, str]] = []
@@ -133,8 +140,8 @@ def plan(rows: list[Row], cfg: IGConfig, tz: ZoneInfo, now: datetime) -> tuple[l
                 continue
             reason = f"재시도 {_attempts(r) + 1}/{cfg.max_attempts}"
         else:
-            if first_time and yt_at.date() < slot.date():
-                too_old.append(r)  # 인스타 연동 전에 이미 공개된 숏츠
+            if (start and yt_at.date() < start.date()) or (not start and first_time and yt_at.date() < slot.date()):
+                too_old.append(r)  # 시작일(또는 인스타 연동) 전에 공개된 숏츠 → 자동 게시 안 함
                 continue
             reason = "new" if not st else f"ig_status='{st}'"
         if yt_at > slot:
@@ -145,6 +152,19 @@ def plan(rows: list[Row], cfg: IGConfig, tz: ZoneInfo, now: datetime) -> tuple[l
     same_day = [c for c in candidates if c[0].date() == slot.date()]
     yt_at, r, reason = min(same_day or candidates, key=lambda c: (c[0], c[1].row_number))
     return [Plan(r, slot, reason)], too_old
+
+
+def plan_test(rows: list[Row], cfg: IGConfig, now: datetime) -> list[Plan]:
+    """수동 테스트 게시: IG_TEST_POST(파일 이름 또는 drive_file_id)에 맞는 숏츠 1개를 지금 바로 게시"""
+    key = cfg.test_post.strip()
+    stem = os.path.splitext(key)[0]
+    for r in rows:
+        name = r.get("file_name")
+        if key in (r.get("drive_file_id"), name) or stem == os.path.splitext(name)[0]:
+            if r.get("ig_status").strip().lower() == "success" or r.get("ig_media_id"):
+                raise SystemExit(f"[test] '{name}' 은(는) 이미 인스타그램에 게시됐습니다.")
+            return [Plan(r, now, "테스트 게시")]
+    raise SystemExit(f"[test] 시트 숏츠 탭에서 '{key}' 를 찾지 못했습니다. 파일 이름(확장자 포함 또는 제외)이나 drive_file_id 를 넣어 주세요.")
 
 
 class ReelUploader:
@@ -260,9 +280,9 @@ def _run(cfg: IGConfig, chat: Chat, sleep=time.sleep) -> int:
     if too_old and not cfg.dry_run:
         for r in too_old:
             r.set("ig_status", "skip")
-            r.set("ig_error", "인스타 연동 전 이미 공개된 숏츠. 올리려면 ig_status 를 failed, ig_attempts 를 0 으로 바꾸세요.")
+            r.set("ig_error", "인스타 자동 게시 시작일(또는 연동) 전에 공개된 숏츠. 올리려면 ig_status 를 failed, ig_attempts 를 0 으로 바꾸세요.")
             sheet.save(r)
-        chat.send(f"ℹ️ 인스타 연동 전에 이미 공개된 숏츠 {len(too_old)}개는 인스타그램에 올리지 않았습니다. (시트 ig_status=skip)")
+        chat.send(f"ℹ️ 인스타 자동 게시 시작일 전에 공개된 숏츠 {len(too_old)}개는 인스타그램에 올리지 않습니다. (시트 ig_status=skip)")
 
     if cfg.dry_run:
         if cfg.access_token:
