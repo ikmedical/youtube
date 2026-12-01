@@ -17,8 +17,8 @@ def cfg(**kw):
         access_token="tok", api_version="v23.0", api_host="graph.facebook.com", ig_user_id="1",
         upload_mode="auto", sheet_id="s", sheet_tab="shorts",
         caption_template="{title}\n\n{description}", description="고정 설명 {stem}",
-        share_to_feed=True, thumb_offset_ms=None, max_wait_minutes=40, max_late_hours=24,
-        max_posts_per_run=3, max_attempts=3, process_timeout_minutes=15, stale_hours=3,
+        share_to_feed=True, thumb_offset_ms=None, max_wait_minutes=40, publish_time="08:00",
+        publish_window_hours=3, max_attempts=3, process_timeout_minutes=15, stale_hours=3,
         timezone="Asia/Seoul", dry_run=False,
     )
     base.update(kw)
@@ -53,27 +53,65 @@ def test_caption():
     assert len(m.render_caption("{description}", r, "가" * 3000)) == 2200
 
 
-def test_plan_selects_due_and_skips_old():
+D = datetime(2026, 12, 2, 8, 0, tzinfo=TZ)  # 12/2 08:00 게시 시각
+
+
+def ids(todo):
+    return [p.row.row_number for p in todo]
+
+
+def test_plan_one_per_day_prefers_today():
     rows = [
-        row(1, at(NOW + timedelta(minutes=30))),  # 곧 → 준비
-        row(2, at(NOW + timedelta(hours=3))),  # 아직
-        row(3, at(NOW - timedelta(days=3))),  # 연동 전 → skip
-        row(4, at(NOW - timedelta(hours=2))),  # 조금 늦음 → 게시
-        row(5, at(NOW), status="failed"),  # 유튜브 실패 → 대상 아님
-        row(6, at(NOW), ig_status="success"),
-        row(7, at(NOW), ig_status="failed", ig_attempts="3"),
-        row(8, at(NOW - timedelta(days=3)), ig_status="failed", ig_attempts="1"),  # 재시도는 오래돼도 진행
-        row(9, at(NOW), ig_status="uploading", ig_started_at=at(NOW - timedelta(minutes=10))),
-        row(10, at(NOW), ig_status="uploading", ig_started_at=at(NOW - timedelta(hours=5))),
+        row(1, at(D - timedelta(days=2)), ig_status="success", ig_published_at=at(D - timedelta(days=1))),
+        row(2, at(D - timedelta(days=1)), ig_status="failed", ig_attempts="1"),  # 밀린 것
+        row(3, at(D)),  # 오늘 유튜브 공개분 → 우선
+        row(4, at(D + timedelta(days=1))),  # 내일 것 → 아직
     ]
-    todo, old = m.plan(rows, cfg(), TZ, NOW)
-    assert [p.row.row_number for p in todo] == [8, 4, 10, 1]
-    assert [r.row_number for r in old] == [3]
+    todo, old = plan_at(rows, D - timedelta(minutes=30))
+    assert ids(todo) == [3] and todo[0].due == D and old == []
+    # 오늘 08:00 전 40분보다 이르면 아직
+    assert plan_at(rows, D - timedelta(hours=2))[0] == []
+    # 허용 시간(3시간) 지나면 오늘은 안 하고 내일 08:00 로
+    todo, _ = plan_at(rows, D + timedelta(hours=4))
+    assert todo == []
+
+
+def test_plan_backlog_when_no_short_today():
+    rows = [
+        row(1, at(D - timedelta(days=3)), ig_status="success", ig_published_at=at(D - timedelta(days=3))),
+        row(2, at(D - timedelta(days=2)), ig_status="failed", ig_attempts="1"),
+        row(3, at(D - timedelta(days=1)), ig_status="failed", ig_attempts="1"),
+    ]
+    assert ids(plan_at(rows, D + timedelta(minutes=10))[0]) == [2]
+
+
+def test_plan_never_twice_a_day():
+    rows = [
+        row(1, at(D), ig_status="success", ig_published_at=at(D + timedelta(minutes=2))),
+        row(2, at(D - timedelta(days=1)), ig_status="failed", ig_attempts="1"),
+    ]
+    assert plan_at(rows, D + timedelta(minutes=30))[0] == []
+    # 오늘 처리하다 끊긴 것이 있어도 오늘은 더 안 올림
+    rows = [
+        row(1, at(D), ig_status="uploading", ig_started_at=at(D - timedelta(minutes=5))),
+        row(2, at(D - timedelta(days=1)), ig_status="failed", ig_attempts="1"),
+    ]
+    assert plan_at(rows, D + timedelta(hours=2, minutes=50))[0] == []
+
+
+def test_plan_first_time_skips_older():
+    rows = [row(1, at(D - timedelta(days=3))), row(2, at(D - timedelta(days=1))), row(3, at(D))]
+    todo, old = plan_at(rows, D - timedelta(minutes=20))
+    assert ids(todo) == [3] and [r.row_number for r in old] == [1, 2]
 
 
 def test_plan_without_publish_at_uses_finished():
-    todo, _ = m.plan([row(1, "", finished_at=at(NOW - timedelta(minutes=5)))], cfg(), TZ, NOW)
-    assert len(todo) == 1
+    todo, _ = plan_at([row(1, "", finished_at=at(D - timedelta(hours=3)))], D)
+    assert ids(todo) == [1]
+
+
+def plan_at(rows, now):
+    return m.plan(rows, cfg(), TZ, now)
 
 
 class FakeSheet:
@@ -179,11 +217,17 @@ def env(monkeypatch):
     FakeIG.fail = FakeIG.resumable_fail = None
 
 
+def at_offset(minutes, **kw):
+    """게시 시각을 지금 + minutes 로 둔 설정과 그 시각 문자열"""
+    t = datetime.now(TZ) + timedelta(minutes=minutes)
+    return cfg(publish_time=t.strftime("%H:%M"), **kw), at(t)
+
+
 def test_run_publishes_and_waits(env):
-    now = datetime.now(TZ)
-    FakeSheet.rows = [row(2, at(now + timedelta(minutes=20))), row(3, at(now - timedelta(days=5)))]
+    c, t = at_offset(20, api_host="graph.instagram.com")
+    FakeSheet.rows = [row(2, t), row(3, at(datetime.now(TZ) - timedelta(days=5)))]
     slept = []
-    m._run(cfg(api_host="graph.instagram.com"), FakeChat(), sleep=slept.append)
+    m._run(c, FakeChat(), sleep=slept.append)
     assert FakeSheet.saved[2]["ig_status"] == "success"
     assert FakeSheet.saved[2]["ig_url"] == "https://instagram.com/reel/x"
     assert FakeSheet.saved[3]["ig_status"] == "skip"
@@ -194,17 +238,19 @@ def test_run_publishes_and_waits(env):
 
 
 def test_run_retries_with_direct_url(env):
-    FakeSheet.rows = [row(2, at(datetime.now(TZ) - timedelta(minutes=5)))]
+    c, t = at_offset(-5, upload_mode="url")
+    FakeSheet.rows = [row(2, t)]
     FakeIG.fail = InstagramError("인스타그램 영상 처리 실패 (ERROR): x")
-    m._run(cfg(upload_mode="url"), FakeChat(), sleep=lambda s: None)
+    m._run(c, FakeChat(), sleep=lambda s: None)
     assert [c[1] for c in FakeIG.calls if c[0] == "create"] == ["https://example/v.mp4", "https://direct/v.mp4"]
     assert FakeSheet.saved[2]["ig_status"] == "success"
 
 
 def test_run_failure_recorded(env):
-    FakeSheet.rows = [row(2, at(datetime.now(TZ) - timedelta(minutes=5)))]
+    c, t = at_offset(-5)
+    FakeSheet.rows = [row(2, t)]
     FakeIG.fail = InstagramError("Invalid OAuth access token", code=190)
-    m._run(cfg(), FakeChat(), sleep=lambda s: None)
+    m._run(c, FakeChat(), sleep=lambda s: None)
     assert FakeSheet.saved[2]["ig_status"] == "failed"
     assert FakeSheet.saved[2]["ig_attempts"] == "1"
     assert FakeChat.msgs[-1][1] is True and "토큰" in FakeChat.msgs[-1][0]
@@ -212,17 +258,19 @@ def test_run_failure_recorded(env):
 
 
 def test_run_resumable_default(env):
-    FakeSheet.rows = [row(2, at(datetime.now(TZ) - timedelta(minutes=5)))]
-    m._run(cfg(), FakeChat(), sleep=lambda s: None)
+    c, t = at_offset(-5)
+    FakeSheet.rows = [row(2, t)]
+    m._run(c, FakeChat(), sleep=lambda s: None)
     assert [c[0] for c in FakeIG.calls] == ["create_resumable", "upload", "publish"]
     assert FakeHost.deleted == []
     assert FakeSheet.saved[2]["ig_status"] == "success"
 
 
 def test_run_resumable_falls_back_to_url(env):
-    FakeSheet.rows = [row(2, at(datetime.now(TZ) - timedelta(minutes=5)))]
+    c, t = at_offset(-5)
+    FakeSheet.rows = [row(2, t)]
     FakeIG.resumable_fail = InstagramError("영상 직접 업로드 실패: nope", code=1)
-    m._run(cfg(), FakeChat(), sleep=lambda s: None)
+    m._run(c, FakeChat(), sleep=lambda s: None)
     assert [c[0] for c in FakeIG.calls] == ["create_resumable", "create", "publish"]
     assert FakeHost.deleted == [99]
     assert FakeSheet.saved[2]["ig_status"] == "success"

@@ -1,11 +1,11 @@
-"""유튜브에 올라간 숏츠를 같은 공개 시각에 인스타그램 릴스로 게시한다.
+"""유튜브에 올라간 숏츠를 인스타그램 릴스로 게시한다. 하루 1개, 매일 IG_PUBLISH_TIME(기본 08:00)에만.
 
 실행: python -m instagram.main
 
 - 대상: 관리 시트 `shorts` 탭에서 YouTube 업로드가 끝난(status=success) 행
-- 게시 시각: 그 행의 publish_at (유튜브 공개 예약 시각). 비어 있으면 바로 게시
-- 시각이 IG_MAX_WAIT_MINUTES 안으로 다가오면 미리 영상을 인스타그램에 넘겨 처리시키고,
-  그 시각까지 기다렸다가 게시한다. (GitHub 예약 실행이 늦게 시작하는 것을 보완)
+- 그날 유튜브에 공개되는 숏츠를 우선, 없으면 밀린 것 중 가장 오래된 것 1개
+- 게시 시각 IG_MAX_WAIT_MINUTES 전부터 영상을 미리 인스타그램에 넘겨 처리시키고,
+  정각까지 기다렸다가 게시한다. (GitHub 예약 실행이 늦게 시작하는 것을 보완)
 - 결과는 같은 행의 ig_* 칸에 기록
 """
 from __future__ import annotations
@@ -80,43 +80,71 @@ class Plan:
     reason: str
 
 
+def _attempts(r: Row) -> int:
+    try:
+        return int(r.get("ig_attempts") or 0)
+    except ValueError:
+        return 0
+
+
+def slot_for(cfg: IGConfig, tz: ZoneInfo, now: datetime) -> datetime:
+    """지금 처리할(또는 다음) 게시 시각. 오늘 시각+허용 시간이 지났으면 내일."""
+    hh, mm = (int(x) for x in cfg.publish_time.split(":"))
+    slot = now.replace(hour=hh, minute=mm, second=0, microsecond=0)
+    if now > slot + timedelta(hours=cfg.publish_window_hours):
+        slot += timedelta(days=1)
+    return slot
+
+
 def plan(rows: list[Row], cfg: IGConfig, tz: ZoneInfo, now: datetime) -> tuple[list[Plan], list[Row]]:
-    """(지금 처리할 행, 너무 오래돼 건너뛸 행)"""
-    todo: list[Plan] = []
+    """(지금 게시할 행 — 최대 1개, 연동 전이라 건너뛸 행)
+
+    규칙: 인스타그램은 하루에 1개, 매일 IG_PUBLISH_TIME(기본 08:00)에만 게시.
+    - 그날 이미 게시(또는 게시 중)한 게 있으면 그날은 더 올리지 않는다 (재시도·수동 실행 포함)
+    - 그날 유튜브에 공개되는 숏츠를 우선 올리고, 없으면 밀린 것 중 가장 오래된 것
+    - 게시 시각 IG_MAX_WAIT_MINUTES 전부터 준비, 게시 시각 + IG_PUBLISH_WINDOW_HOURS 까지만 게시
+    """
+    slot = slot_for(cfg, tz, now)
+    first_time = not any(r.get("ig_status").strip() for r in rows)
     too_old: list[Row] = []
-    horizon = now + timedelta(minutes=cfg.max_wait_minutes)
+    candidates: list[tuple[datetime, Row, str]] = []
+    busy_today = False
     for r in rows:
+        st = r.get("ig_status").strip().lower()
+        pub = parse_local(r.get("ig_published_at"), tz)
+        started = parse_local(r.get("ig_started_at"), tz)
+        if (st == "success" or r.get("ig_media_id")) and pub and pub.date() == slot.date():
+            busy_today = True
+        if st == "uploading" and started and (
+            now - started < timedelta(hours=cfg.stale_hours) or started.date() == slot.date()
+        ):
+            busy_today = True  # 처리 중이거나, 오늘 중간에 끊겨 게시됐는지 모름 → 오늘은 더 안 올림
         if r.status != "success" or not r.get("youtube_video_id"):
             continue  # 아직 유튜브에 안 올라감
-        st = r.get("ig_status").strip().lower()
-        try:
-            attempts = int(r.get("ig_attempts") or 0)
-        except ValueError:
-            attempts = 0
-        if st in ("success", "skip"):
+        if st in ("success", "skip") or r.get("ig_media_id"):
             continue
+        yt_at = parse_local(r.get("publish_at"), tz) or parse_local(r.get("finished_at"), tz) or now
         if st == "uploading":
-            started = parse_local(r.get("ig_started_at"), tz)
             if started and now - started < timedelta(hours=cfg.stale_hours):
-                continue  # 다른 실행이 처리 중
-            if r.get("ig_media_id"):
-                continue  # 이미 게시됨
+                continue
             reason = "이전 실행 중단 → 재시도"
         elif st == "failed":
-            if attempts >= cfg.max_attempts:
+            if _attempts(r) >= cfg.max_attempts:
                 continue
-            reason = f"재시도 {attempts + 1}/{cfg.max_attempts}"
+            reason = f"재시도 {_attempts(r) + 1}/{cfg.max_attempts}"
         else:
+            if first_time and yt_at.date() < slot.date():
+                too_old.append(r)  # 인스타 연동 전에 이미 공개된 숏츠
+                continue
             reason = "new" if not st else f"ig_status='{st}'"
-        due = parse_local(r.get("publish_at"), tz) or parse_local(r.get("finished_at"), tz) or now
-        if due > horizon:
-            continue  # 아직 이름
-        if not st and now - due > timedelta(hours=cfg.max_late_hours):
-            too_old.append(r)  # 인스타 연동 전에 이미 공개된 숏츠
-            continue
-        todo.append(Plan(r, due, reason))
-    todo.sort(key=lambda p: (p.due, p.row.row_number))
-    return todo, too_old
+        if yt_at > slot:
+            continue  # 유튜브 공개 전에는 올리지 않음
+        candidates.append((yt_at, r, reason))
+    if busy_today or not candidates or now < slot - timedelta(minutes=cfg.max_wait_minutes):
+        return [], too_old
+    same_day = [c for c in candidates if c[0].date() == slot.date()]
+    yt_at, r, reason = min(same_day or candidates, key=lambda c: (c[0], c[1].row_number))
+    return [Plan(r, slot, reason)], too_old
 
 
 class ReelUploader:
@@ -232,7 +260,7 @@ def _run(cfg: IGConfig, chat: Chat, sleep=time.sleep) -> int:
     if too_old and not cfg.dry_run:
         for r in too_old:
             r.set("ig_status", "skip")
-            r.set("ig_error", f"인스타 연동 전 이미 공개된 숏츠({cfg.max_late_hours}시간 지남). 올리려면 이 칸과 ig_status 를 비우세요.")
+            r.set("ig_error", "인스타 연동 전 이미 공개된 숏츠. 올리려면 ig_status 를 failed, ig_attempts 를 0 으로 바꾸세요.")
             sheet.save(r)
         chat.send(f"ℹ️ 인스타 연동 전에 이미 공개된 숏츠 {len(too_old)}개는 인스타그램에 올리지 않았습니다. (시트 ig_status=skip)")
 
@@ -243,7 +271,7 @@ def _run(cfg: IGConfig, chat: Chat, sleep=time.sleep) -> int:
                 log.info("[DRY RUN] 인스타그램 계정: @%s (IG_USER_ID = %s)", ig.username or "?", ig.user_id())
             except InstagramError as e:
                 log.warning("[DRY RUN] 인스타그램 계정 확인 실패: %s", e)
-        for p in todo[: cfg.max_posts_per_run]:
+        for p in todo:
             log.info("[DRY RUN] %s → %s 게시 예정 (%s)\n캡션:\n%s", p.row.get("file_name"),
                      p.due.strftime("%m/%d %H:%M"), p.reason, render_caption(cfg.caption_template, p.row, cfg.description))
         return 0
@@ -260,7 +288,7 @@ def _run(cfg: IGConfig, chat: Chat, sleep=time.sleep) -> int:
     drive = Drive(dcreds)
 
     posted = failed = 0
-    for p in todo[: cfg.max_posts_per_run]:
+    for p in todo:
         r = p.row
         name = r.get("file_name")
         try:

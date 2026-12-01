@@ -36,8 +36,8 @@ class IGConfig:
     share_to_feed: bool
     thumb_offset_ms: int | None
     max_wait_minutes: int
-    max_late_hours: int
-    max_posts_per_run: int
+    publish_time: str
+    publish_window_hours: int
     max_attempts: int
     process_timeout_minutes: int
     stale_hours: int
@@ -62,8 +62,9 @@ class IGConfig:
             share_to_feed=_bool("IG_SHARE_TO_FEED", True),
             thumb_offset_ms=int(thumb) if thumb else None,
             max_wait_minutes=_int("IG_MAX_WAIT_MINUTES", 40),
-            max_late_hours=_int("IG_MAX_LATE_HOURS", 24),
-            max_posts_per_run=_int("IG_MAX_POSTS_PER_RUN", 3),
+            # 인스타그램은 하루 1개, 매일 이 시각에만 게시
+            publish_time=_env("IG_PUBLISH_TIME", "08:00") or "08:00",
+            publish_window_hours=_int("IG_PUBLISH_WINDOW_HOURS", 3),
             max_attempts=_int("IG_MAX_ATTEMPTS", 3),
             process_timeout_minutes=_int("IG_PROCESS_TIMEOUT_MINUTES", 15),
             stale_hours=_int("IG_STALE_HOURS", 3),
@@ -77,6 +78,11 @@ class IGConfig:
             missing.append("SHEET_ID")
         if not self.access_token and not self.dry_run:
             missing.append("IG_ACCESS_TOKEN")
+        try:
+            hh, mm = (int(x) for x in self.publish_time.split(":"))
+            assert 0 <= hh < 24 and 0 <= mm < 60
+        except (ValueError, AssertionError):
+            raise SystemExit("[config] IG_PUBLISH_TIME 은 HH:MM 형식이어야 합니다. 예) 08:00") from None
         if self.upload_mode not in ("auto", "resumable", "url"):
             raise SystemExit("[config] IG_UPLOAD_MODE 는 auto / resumable / url 중 하나여야 합니다.")
         if missing:
