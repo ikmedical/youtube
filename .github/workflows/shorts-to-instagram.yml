@@ -66,7 +66,7 @@ jobs:
           IG_API_HOST: ${{ vars.IG_API_HOST }} # 기본 graph.facebook.com (통합 로그인)
           IG_UPLOAD_MODE: ${{ vars.IG_UPLOAD_MODE }} # 기본 auto: 직접 업로드, 실패 시 임시 공개 URL
           DRY_RUN: ${{ inputs.dry_run && 'true' || 'false' }}
-          RUN_LABEL: 인스타
+          RUN_LABEL: ${{ vars.IG_CHAT_LABEL || '서초포낙' }} # 알림 앞머리 [서초포낙]
         run: python -m instagram.main
 
       - name: Keepalive

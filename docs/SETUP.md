@@ -364,9 +364,11 @@ GitHub 저장소 → Settings → Secrets and variables → Actions → **New re
 태그할 사람도 다르게 하려면 Variable **`IG_CHAT_MENTIONS`** 에 넣으세요(형식은 `CHAT_MENTIONS` 와 같음). 비우면 `CHAT_MENTIONS` 를 씁니다.
 
 성공과 실패를 나누려면:
-- 성공 알림(📸 게시 완료, 안내) → **`IG_CHAT_WEBHOOK_URL`**
+- 성공 알림(게시 완료: 제목·링크, 안내) → **`IG_CHAT_WEBHOOK_URL`**
 - 실패·조치 필요 알림(게시 실패, 토큰 만료·연장 실패 등, 태그가 붙는 알림) → Secret **`IG_CHAT_ERROR_WEBHOOK_URL`**
 - `IG_CHAT_ERROR_WEBHOOK_URL` 을 비우면 실패 알림도 `IG_CHAT_WEBHOOK_URL` 로 갑니다.
+
+알림 모양: 모든 인스타 알림 앞에 `[서초포낙]` 이 붙습니다(Variable `IG_CHAT_LABEL` 로 변경). 게시 성공 알림은 **제목과 릴스 링크만** 보냅니다.
 
 ### 2) 토큰 연장 — 통합 로그인이면 필요 없음
 

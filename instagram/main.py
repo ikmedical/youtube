@@ -297,7 +297,7 @@ def _run(cfg: IGConfig, chat: Chat, sleep=time.sleep) -> int:
             sheet.save(r)
             posted += 1
             log.info("✔ 게시 완료 %s → %s", name, link or media_id)
-            chat.send(f"📸 *인스타그램 릴스 게시 완료*\n파일: {name}\n{link}")
+            chat.send(f"{r.get('title') or os.path.splitext(name)[0]}\n{link or media_id}")  # 성공 알림은 제목·링크만
         except Exception as e:  # noqa: BLE001
             log.error("✘ 실패 %s\n%s", name, traceback.format_exc())
             failed += 1
