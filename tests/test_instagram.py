@@ -322,3 +322,24 @@ def test_chat_error_webhook_routing(monkeypatch):
     chat = c.Chat("https://ok", mentions="", error_webhook_url="")
     chat.send("실패", mention=True)
     assert sent == ["https://ok"]
+
+
+def test_find_account_me_is_ig_account():
+    ig = Instagram("t")
+    resp = {"me": {"id": "178", "username": "acct"}, "178": {"id": "178", "username": "acct"}}
+
+    def call(method, path, **p):
+        if path in resp:
+            return resp[path]
+        raise InstagramError("unsupported", code=100)
+
+    ig._call = call
+    assert ig.user_id() == "178"
+
+
+def test_diagnose_lists_missing_permissions():
+    ig = Instagram("t")
+    resp = {"me": {"id": "1", "name": "sys"}, "me/permissions": {"data": [{"permission": "instagram_basic", "status": "granted"}]}}
+    ig._call = lambda method, path, **p: resp[path]
+    out = ig.diagnose()
+    assert "instagram_content_publish" in out and "빠진 권한" in out

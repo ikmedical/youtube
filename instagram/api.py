@@ -122,6 +122,10 @@ class Instagram:
                 log.info("계정 찾기: %s 조회 안 됨 (%s)", path, e)
                 return {}
 
+        # 통합 로그인 토큰은 /me 가 인스타 계정 자체일 수 있다
+        me = try_call("me", fields="id,username")
+        if me.get("username"):
+            add(me)
         for page in try_call("me/accounts", fields="instagram_business_account{id,username}").get("data", []):
             add(page.get("instagram_business_account"))
         if not ids:
@@ -137,6 +141,25 @@ class Instagram:
                 ok.append((str(info["id"]), info.get("username") or u))
         log.info("토큰으로 찾은 인스타그램 계정: %s", ", ".join(f"@{u} ({i})" for i, u in ok) or "(없음)")
         return ok
+
+    def diagnose(self) -> str:
+        """계정을 못 찾을 때 원인 파악용: 토큰 주인과 허용된 권한 (토큰 값은 남기지 않음)"""
+        out = []
+        try:
+            me = self._call("GET", "me", fields="id,name")
+            out.append(f"토큰 주인: {me.get('name', '?')} (ID {me.get('id', '?')})")
+        except InstagramError as e:
+            out.append(f"토큰 주인 조회 실패: {e}")
+        try:
+            perms = self._call("GET", "me/permissions").get("data", [])
+            granted = sorted(p["permission"] for p in perms if p.get("status") == "granted")
+            out.append("허용된 권한: " + (", ".join(granted) or "(없음)"))
+            missing = [p for p in ("instagram_basic", "instagram_content_publish") if p not in granted]
+            if missing:
+                out.append("⚠️ 빠진 권한: " + ", ".join(missing))
+        except InstagramError as e:
+            out.append(f"권한 조회 실패: {e}")
+        return " / ".join(out)
 
     def publishing_quota(self) -> tuple[int, int] | None:
         """(최근 24시간 게시 수, 한도). 조회 실패 시 None"""
