@@ -324,9 +324,10 @@ def test_chat_error_webhook_routing(monkeypatch):
     assert sent == ["https://ok"]
 
 
-def test_find_account_me_is_ig_account():
+def test_find_account_assigned_and_debug_token():
     ig = Instagram("t")
-    resp = {"me": {"id": "178", "username": "acct"}, "178": {"id": "178", "username": "acct"}}
+    resp = {"me/assigned_instagram_accounts": {"data": [{"id": "178", "username": "acct"}]},
+            "178": {"id": "178", "username": "acct"}}
 
     def call(method, path, **p):
         if path in resp:
@@ -335,6 +336,12 @@ def test_find_account_me_is_ig_account():
 
     ig._call = call
     assert ig.user_id() == "178"
+    ig = Instagram("t")
+    resp = {"debug_token": {"data": {"granular_scopes": [
+        {"scope": "instagram_basic", "target_ids": ["179"]}, {"scope": "pages_show_list", "target_ids": ["5"]}]}},
+        "179": {"id": "179", "username": "acct2"}}
+    ig._call = call
+    assert ig.user_id() == "179"
 
 
 def test_diagnose_lists_missing_permissions():

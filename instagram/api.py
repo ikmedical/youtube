@@ -122,10 +122,16 @@ class Instagram:
                 log.info("계정 찾기: %s 조회 안 됨 (%s)", path, e)
                 return {}
 
-        # 통합 로그인 토큰은 /me 가 인스타 계정 자체일 수 있다
-        me = try_call("me", fields="id,username")
-        if me.get("username"):
-            add(me)
+        # 통합 로그인 시스템 사용자 토큰: 시스템 사용자에게 할당된 인스타 계정
+        for item in try_call("me/assigned_instagram_accounts", fields="id,username").get("data", []):
+            add(item)
+        # 토큰 권한이 걸린 대상 ID (granular_scopes.target_ids)
+        if not ids:
+            dbg = try_call("debug_token", input_token=self.token).get("data", {})
+            for gs in dbg.get("granular_scopes", []):
+                if gs.get("scope", "").startswith("instagram"):
+                    for t in gs.get("target_ids", []):
+                        ids.setdefault(str(t), "")
         for page in try_call("me/accounts", fields="instagram_business_account{id,username}").get("data", []):
             add(page.get("instagram_business_account"))
         if not ids:
