@@ -91,7 +91,7 @@ def test_sheet_missing_tab_load():
     from uploader.sheet import Sheet
 
     class Exec:
-        def execute(self):
+        def execute(self, num_retries=0):
             raise HttpError(SimpleNamespace(status=400, reason="bad"), b'{"error":{"message":"Unable to parse range: \'shorts\'!A2:Q"}}')
 
     s = Sheet.__new__(Sheet)
