@@ -16,6 +16,8 @@ from dataclasses import dataclass, field
 
 from googleapiclient.discovery import build
 
+from .retry import GOOGLE_API_RETRIES
+
 HEADERS = [
     "drive_file_id",
     "file_name",
@@ -109,7 +111,7 @@ class Sheet:
 
     # ---------- 초기화 ----------
     def ensure_ready(self) -> None:
-        meta = self.svc.spreadsheets().get(spreadsheetId=self.id, fields="sheets.properties").execute()
+        meta = self.svc.spreadsheets().get(spreadsheetId=self.id, fields="sheets.properties").execute(num_retries=GOOGLE_API_RETRIES)
         titles = {s["properties"]["title"]: s["properties"]["sheetId"] for s in meta.get("sheets", [])}
         if self.tab not in titles:
             resp = (
@@ -118,7 +120,7 @@ class Sheet:
                     spreadsheetId=self.id,
                     body={"requests": [{"addSheet": {"properties": {"title": self.tab}}}]},
                 )
-                .execute()
+                .execute(num_retries=GOOGLE_API_RETRIES)
             )
             sheet_id = resp["replies"][0]["addSheet"]["properties"]["sheetId"]
             self._format(sheet_id)
@@ -126,7 +128,7 @@ class Sheet:
             self.svc.spreadsheets()
             .values()
             .get(spreadsheetId=self.id, range=f"'{self.tab}'!A1:{LAST_COL}1")
-            .execute()
+            .execute(num_retries=GOOGLE_API_RETRIES)
             .get("values", [[]])
         )
         if not first or first[0][: len(HEADERS)] != HEADERS:
@@ -174,10 +176,10 @@ class Sheet:
                 }
             },
         ]
-        self.svc.spreadsheets().batchUpdate(spreadsheetId=self.id, body={"requests": requests}).execute()
+        self.svc.spreadsheets().batchUpdate(spreadsheetId=self.id, body={"requests": requests}).execute(num_retries=GOOGLE_API_RETRIES)
 
     def format_tab(self) -> None:
-        meta = self.svc.spreadsheets().get(spreadsheetId=self.id, fields="sheets.properties").execute()
+        meta = self.svc.spreadsheets().get(spreadsheetId=self.id, fields="sheets.properties").execute(num_retries=GOOGLE_API_RETRIES)
         for s in meta.get("sheets", []):
             if s["properties"]["title"] == self.tab:
                 self._format(s["properties"]["sheetId"])
@@ -191,7 +193,7 @@ class Sheet:
                 self.svc.spreadsheets()
                 .values()
                 .get(spreadsheetId=self.id, range=f"'{self.tab}'!A2:{LAST_COL}")
-                .execute()
+                .execute(num_retries=GOOGLE_API_RETRIES)
                 .get("values", [])
             )
         except HttpError as e:
@@ -215,7 +217,7 @@ class Sheet:
             range=f"'{self.tab}'!A{row_number}:{LAST_COL}{row_number}",
             valueInputOption="RAW",
             body={"values": [values]},
-        ).execute()
+        ).execute(num_retries=GOOGLE_API_RETRIES)
 
     def new_row(self) -> Row:
         rn = getattr(self, "_next_row", None)

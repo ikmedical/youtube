@@ -11,6 +11,7 @@ from googleapiclient.discovery import build
 from googleapiclient.http import MediaIoBaseDownload
 
 from .description import DESCRIPTION_MIMES, GDOC_MIME, PRIORITY, TXT_MIME, docx_to_text, norm_stem
+from .retry import GOOGLE_API_RETRIES
 
 log = logging.getLogger(__name__)
 
@@ -57,7 +58,7 @@ class Drive:
                     supportsAllDrives=True,
                     includeItemsFromAllDrives=True,
                 )
-                .execute()
+                .execute(num_retries=GOOGLE_API_RETRIES)
             )
             out.extend(resp.get("files", []))
             token = resp.get("nextPageToken")
@@ -71,7 +72,7 @@ class Drive:
         try:
             return self.svc.files().get(
                 fileId=folder_id, fields="id, name, mimeType, driveId", supportsAllDrives=True
-            ).execute()
+            ).execute(num_retries=GOOGLE_API_RETRIES)
         except HttpError as e:
             if e.resp.status in (403, 404):
                 raise RuntimeError(
@@ -152,14 +153,14 @@ class Drive:
                         last = pct
 
     def download_bytes(self, file_id: str) -> bytes:
-        return self.svc.files().get_media(fileId=file_id, supportsAllDrives=True).execute()
+        return self.svc.files().get_media(fileId=file_id, supportsAllDrives=True).execute(num_retries=GOOGLE_API_RETRIES)
 
     def read_text(self, doc: dict) -> str:
         """설명 파일 내용을 텍스트로 읽는다."""
         if doc["mimeType"] == GDOC_MIME:
-            data = self.svc.files().export(fileId=doc["id"], mimeType="text/plain").execute()
+            data = self.svc.files().export(fileId=doc["id"], mimeType="text/plain").execute(num_retries=GOOGLE_API_RETRIES)
             return data.decode("utf-8-sig") if isinstance(data, bytes) else str(data)
-        data = self.svc.files().get_media(fileId=doc["id"], supportsAllDrives=True).execute()
+        data = self.svc.files().get_media(fileId=doc["id"], supportsAllDrives=True).execute(num_retries=GOOGLE_API_RETRIES)
         if doc["mimeType"] == TXT_MIME:
             return data.decode("utf-8-sig", errors="replace")
         return docx_to_text(data)
@@ -173,7 +174,7 @@ class Drive:
             removeParents=",".join(parents),
             supportsAllDrives=True,
             fields="id, parents",
-        ).execute()
+        ).execute(num_retries=GOOGLE_API_RETRIES)
 
     def ensure_folder(self, name: str, parent_id: str) -> str:
         """parent 안에 같은 이름의 폴더가 있으면 그 ID, 없으면 새로 만든다."""
@@ -184,7 +185,7 @@ class Drive:
         created = self.svc.files().create(
             body={"name": name, "mimeType": FOLDER_MIME, "parents": [parent_id]},
             fields="id", supportsAllDrives=True,
-        ).execute()
+        ).execute(num_retries=GOOGLE_API_RETRIES)
         return created["id"]
 
     def move_bundle(self, v: "DriveFile", done_folder_id: str, per_video_folder: bool = True) -> str:
@@ -209,5 +210,5 @@ class Drive:
         body = {"name": name, "mimeType": "application/vnd.google-apps.spreadsheet"}
         if parent_folder_id:
             body["parents"] = [parent_folder_id]
-        created = self.svc.files().create(body=body, fields="id", supportsAllDrives=True).execute()
+        created = self.svc.files().create(body=body, fields="id", supportsAllDrives=True).execute(num_retries=GOOGLE_API_RETRIES)
         return created["id"]
