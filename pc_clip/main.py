@@ -186,7 +186,8 @@ def cmd_run(test: str | None, only: list[int] | None, no_submit: bool, now_flag:
         sheet.save_fields(r, NC_FIELDS)
 
     tmpdir = tempfile.mkdtemp(prefix="clip-")
-    path = os.path.join(tmpdir, r.get("file_name") or "clip.mp4")
+    # 파일 이름에 ? : 같은 윈도우에서 못 쓰는 글자가 있을 수 있어 임시 파일은 고정 이름으로
+    path = os.path.join(tmpdir, "clip" + (os.path.splitext(r.get("file_name"))[1] or ".mp4"))
     errors: list[str] = []
     links: dict[str, str] = {}
     login_needed = False
