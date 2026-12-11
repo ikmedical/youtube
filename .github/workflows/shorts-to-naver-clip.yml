@@ -1,0 +1,74 @@
+name: 숏츠 → 네이버 클립 업로드 알림
+
+# 네이버 클립은 공식 업로드 API 가 없어 자동 업로드 대신,
+# 매일(또는 매주) 08:00 에 올릴 숏츠의 제목·설명·영상 링크를 Google Chat 으로 보낸다.
+
+on:
+  schedule:
+    # 30분마다(UTC 매시 20분·50분) 확인. 알림은 하루 한 번, 08:00(한국)에만.
+    # GitHub 예약 실행은 늦게 시작하므로 08:00 이 가까우면 미리 시작해 기다렸다가 정각에 보낸다.
+    - cron: "20,50 * * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "알림 없이 대상만 확인 (true/false)"
+        type: boolean
+        default: false
+      force:
+        description: "시간·요일과 관계없이 지금 바로 알림 보내기"
+        type: boolean
+        default: false
+
+concurrency:
+  group: shorts-to-naver-clip
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: write # keepalive
+
+jobs:
+  remind:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      - name: Send Naver Clip reminder
+        env:
+          # 드라이브·시트는 유튜브 작업과 같은 값을 쓴다
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          DRIVE_SERVICE_ACCOUNT_JSON: ${{ secrets.DRIVE_SERVICE_ACCOUNT_JSON }}
+          DRIVE_REFRESH_TOKEN: ${{ secrets.DRIVE_REFRESH_TOKEN }}
+          SHEET_ID: ${{ secrets.SHEET_ID || vars.SHEET_ID }}
+          SHEET_TAB: ${{ vars.SHORTS_SHEET_TAB || 'shorts' }}
+          TIMEZONE: ${{ vars.TIMEZONE }}
+          # 네이버 클립 전용 Chat 스페이스 (비우면 유튜브와 같은 웹훅)
+          GOOGLE_CHAT_WEBHOOK_URL: ${{ secrets.NAVER_CHAT_WEBHOOK_URL || secrets.GOOGLE_CHAT_WEBHOOK_URL }}
+          CHAT_MENTIONS: ${{ vars.NAVER_CHAT_MENTIONS || vars.CHAT_MENTIONS }}
+          RUN_LABEL: ${{ vars.NAVER_CHAT_LABEL || '네이버 클립' }}
+          # --- variables (옵션, 비우면 기본값) ---
+          NAVER_REMINDER_MODE: ${{ vars.NAVER_REMINDER_MODE }} # daily(기본) | weekly
+          NAVER_REMINDER_TIME: ${{ vars.NAVER_REMINDER_TIME }} # 기본 08:00
+          NAVER_WEEKLY_DAY: ${{ vars.NAVER_WEEKLY_DAY }} # weekly 일 때 요일, 기본 MON
+          NAVER_START_DATE: ${{ vars.NAVER_START_DATE || '2026-12-12' }}
+          NAVER_DESCRIPTION: ${{ vars.NAVER_DESCRIPTION }} # 설명·해시태그
+          NAVER_ACCOUNTS: ${{ vars.NAVER_ACCOUNTS }} # 알림에 표시할 계정 이름, 쉼표 구분
+          NAVER_FORCE: ${{ inputs.force && 'true' || 'false' }}
+          DRY_RUN: ${{ inputs.dry_run && 'true' || 'false' }}
+        run: python -m naver.main
+
+      - name: Keepalive
+        if: always() && github.event_name == 'schedule'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/shorts-to-naver-clip.yml/enable" --silent
