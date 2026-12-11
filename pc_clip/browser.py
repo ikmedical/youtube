@@ -206,19 +206,28 @@ class ClipBrowser:
 
     # ---- 클립 크리에이터 업로드 화면 (2026-12 기준: 제목 칸 없음, 설명·커버·카테고리 필수) ----
     def fill(self, title: str, description: str) -> None:
-        """설명 칸에 '제목 + 빈 줄 + 공통 설명'을 넣는다. (클립 업로드 화면에는 제목 칸이 따로 없다)"""
-        text = title if not description else f"{title}\n\n{description}"
-        d = self.page.locator("textarea#content-description, textarea[name=description]")
-        if not d.count():
-            d = self._field(DESC_HINTS + TITLE_HINTS, multiline=True)
-            if d is None:
-                self.dump("no-description")
-                raise ClipError(f"[{self.name}] 설명 입력칸을 찾지 못했습니다.")
-        else:
-            d = d.first
-        d.click()
-        d.fill(text[:3000])
-        self.shot("filled")
+        """설명 칸에 '제목 + 빈 줄 + 공통 설명'을 넣고, 실제로 들어갔는지 확인한다. (클립 업로드 화면에는 제목 칸이 없다)"""
+        text = (title if not description else f"{title}\n\n{description}")[:3000]
+        loc = self.page.locator("textarea#content-description, textarea[name=description]")
+        d = loc.first if loc.count() else self._field(DESC_HINTS + TITLE_HINTS, multiline=True)
+        if d is None:
+            self.dump("no-description")
+            raise ClipError(f"[{self.name}] 설명 입력칸을 찾지 못했습니다.")
+        for attempt in range(3):
+            d.click()
+            if attempt == 0:
+                d.fill(text)
+            else:  # 화면이 다시 그려지며 지워졌거나 fill 이 안 먹힌 경우: 키보드 입력으로
+                d.press("Control+a")
+                d.press("Delete")
+                self.page.keyboard.insert_text(text)
+            self.page.wait_for_timeout(1500)
+            if len(d.input_value().strip()) >= min(10, len(text.strip())):
+                self.shot("filled")
+                return
+            log.warning("설명이 비어 있어 다시 입력합니다 (%d)", attempt + 1)
+        self.dump("description-empty")
+        raise ClipError(f"[{self.name}] 설명을 입력하지 못했습니다.")
 
     def _covers_loading(self) -> bool:
         return bool(self.page.locator("[class*=coverSkeleton]").count())
@@ -231,7 +240,7 @@ class ClipBrowser:
         end = time.time() + timeout_s
         while time.time() < end:
             btn = self._submit_button()
-            if not self._covers_loading() and btn is not None and btn.is_enabled():
+            if not self._covers_loading() and btn is not None:
                 self.page.wait_for_timeout(1500)
                 return
             time.sleep(3)
@@ -297,13 +306,50 @@ class ClipBrowser:
         vis[-1].click()
         self.page.wait_for_timeout(800)
 
+    def _category_chosen(self) -> bool:
+        b = self.page.locator("button[class*=dropdownPrimary]").first
+        try:
+            return "1차 카테고리" not in b.inner_text()
+        except Exception:  # noqa: BLE001
+            return False
+
     def choose_category(self, cat1: str, cat2: str) -> None:
-        self._pick("Primary", cat1)
-        sec = self.page.locator("button[class*=dropdownSecondary]").first
-        if sec.count() and sec.is_enabled():
-            self._pick("Secondary", cat2)
+        if self._category_chosen():
+            log.info("카테고리가 이미 선택돼 있습니다.")
+            return
+        # 화면이 추천해 주는 '건강, 의학 > 건강, 의학' 같은 칩이 원하는 카테고리면 그걸 누른다
+        chip = self.page.get_by_text(re.compile(rf"{re.escape(cat1)}.*>.*{re.escape(cat2)}"))
+        for i in range(chip.count()):
+            c = chip.nth(i)
+            try:
+                if c.is_visible() and len(c.inner_text().strip()) <= 40:  # 큰 영역(부모 칸)은 누르지 않음
+                    c.click()
+                    self.page.wait_for_timeout(1000)
+                    if self._category_chosen():
+                        log.info("추천 카테고리 선택: %s", c.inner_text().strip())
+                        return
+            except Exception:  # noqa: BLE001
+                continue
+        last = None
+        for attempt in range(3):
+            try:
+                self.page.keyboard.press("Escape")
+                self._pick("Primary", cat1)
+                sec = self.page.locator("button[class*=dropdownSecondary]").first
+                if sec.count() and sec.is_enabled():
+                    self._pick("Secondary", cat2)
+                if self._category_chosen():
+                    return
+            except ClipError as e:
+                last = e
+            self.page.wait_for_timeout(2000)
+        raise last or ClipError(f"[{self.name}] 카테고리를 고르지 못했습니다.")
 
     def ready_to_submit(self) -> None:
+        d = self.page.locator("textarea#content-description, textarea[name=description]")
+        if d.count() and len(d.first.input_value().strip()) < 10:
+            self.dump("description-empty")
+            raise ClipError(f"[{self.name}] 등록 직전에 설명이 비어 있습니다.")
         btn = self._submit_button()
         if btn is None or not btn.is_enabled():
             self.dump("submit-disabled")

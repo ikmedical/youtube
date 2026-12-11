@@ -198,10 +198,10 @@ def cmd_run(test: str | None, only: list[int] | None, no_submit: bool, now_flag:
             try:
                 with ClipBrowser(BASE_DIR, no, name, browser_channel()) as b:
                     b.open_upload_form(path)
-                    b.fill(title, cfg.description)
                     b.wait_upload_done()
                     b.choose_cover()
                     b.choose_category(os.environ.get("NAVER_CATEGORY1", "건강"), os.environ.get("NAVER_CATEGORY2", "의학"))
+                    b.fill(title, cfg.description)  # 커버·카테고리 뒤에 넣어야 화면이 다시 그려져도 지워지지 않음
                     b.ready_to_submit()
                     wait_s = (due - datetime.now(tz)).total_seconds()
                     if wait_s > 0:
