@@ -204,33 +204,107 @@ class ClipBrowser:
         p.wait_for_timeout(5000)
         self.dump("form")
 
+    # ---- 클립 크리에이터 업로드 화면 (2026-12 기준: 제목 칸 없음, 설명·커버·카테고리 필수) ----
     def fill(self, title: str, description: str) -> None:
-        t = self._field(TITLE_HINTS, multiline=False) or self._field(TITLE_HINTS, multiline=True)
-        if t is None:
-            raise ClipError(f"[{self.name}] 제목 입력칸을 찾지 못했습니다.")
-        t.click()
-        t.fill(title)
-        if description:
-            d = self._field(DESC_HINTS, multiline=True)
+        """설명 칸에 '제목 + 빈 줄 + 공통 설명'을 넣는다. (클립 업로드 화면에는 제목 칸이 따로 없다)"""
+        text = title if not description else f"{title}\n\n{description}"
+        d = self.page.locator("textarea#content-description, textarea[name=description]")
+        if not d.count():
+            d = self._field(DESC_HINTS + TITLE_HINTS, multiline=True)
             if d is None:
-                log.warning("설명 입력칸을 찾지 못해 설명은 넣지 않았습니다.")
-            else:
-                d.click()
-                d.fill(description)
+                self.dump("no-description")
+                raise ClipError(f"[{self.name}] 설명 입력칸을 찾지 못했습니다.")
+        else:
+            d = d.first
+        d.click()
+        d.fill(text[:3000])
         self.shot("filled")
 
-    def wait_upload_done(self, timeout_s: int = 900) -> None:
-        """영상 전송이 끝날 때까지 (진행률 표시가 사라지고 등록 버튼이 눌릴 수 있을 때까지) 기다린다."""
+    def _encoding(self) -> bool:
         p = self.page
+        prog = p.locator("[class*=progressSection], [class*=progressCard]")
+        if prog.count() and prog.first.is_visible():
+            return True
+        if p.locator("[class*=coverSkeleton]").count():
+            return True
+        return bool(p.get_by_text(re.compile(r"인코딩 중|업로드 중|진행 중")).count())
+
+    def wait_upload_done(self, timeout_s: int = 1200) -> None:
+        """영상 전송·인코딩이 끝나 커버 후보가 나올 때까지 기다린다."""
         end = time.time() + timeout_s
         while time.time() < end:
-            busy = p.get_by_text(re.compile(r"업로드 중|업로드중|처리 중|\d{1,2}\s*%")).count()
-            btn = self._submit_button()
-            if not busy and btn is not None and btn.is_enabled():
+            if not self._encoding():
+                self.page.wait_for_timeout(2000)
                 return
             time.sleep(5)
         self.shot("upload-timeout")
-        raise ClipError(f"[{self.name}] 영상 전송이 {timeout_s // 60}분 안에 끝나지 않았습니다.")
+        raise ClipError(f"[{self.name}] 영상 인코딩이 {timeout_s // 60}분 안에 끝나지 않았습니다.")
+
+    def choose_cover(self) -> None:
+        """자동으로 만들어진 커버 후보 중 첫 번째를 고른다."""
+        strip = self.page.locator("[class*=coverStrip]").first
+        cands = strip.locator(":scope > *:not(input):not([class*=coverUploadBtn])")
+        n = cands.count()
+        if not n:
+            log.warning("커버 후보가 없습니다.")
+            return
+        sel = strip.locator("[class*=elected], [class*=ctive], [aria-pressed=true], [aria-checked=true]")
+        if sel.count():
+            log.info("커버가 이미 선택돼 있습니다.")
+            return
+        cands.first.click()
+        self.page.wait_for_timeout(800)
+
+    def _open_dropdown(self, which: str) -> list[str]:
+        btn = self.page.locator(f"button[class*=dropdown{which}]").first
+        btn.click()
+        self.page.wait_for_timeout(800)
+        opts = self.page.locator("[role=option], [role=menuitem], [class*=dropdownMenu] li, [class*=dropdownMenu] button, "
+                                 "[class*=dropdownList] li, [class*=dropdownList] button, [class*=option]")
+        names = []
+        for i in range(min(opts.count(), 80)):
+            o = opts.nth(i)
+            try:
+                if o.is_visible():
+                    t = o.inner_text().strip()
+                    if t and t not in names:
+                        names.append(t)
+            except Exception:  # noqa: BLE001
+                pass
+        return names
+
+    def _pick(self, which: str, wanted: str) -> None:
+        names = self._open_dropdown(which)
+        label = "1차" if which == "Primary" else "2차"
+        with open(os.path.join(self.log_dir, f"category-{which}.txt"), "w", encoding="utf-8") as f:
+            f.write("\n".join(names))
+        log.info("%s 카테고리 목록: %s", label, " / ".join(names))
+        if not wanted:
+            self.shot(f"category-{which}")
+            raise ClipError(f"[{self.name}] config.env 에 NAVER_CATEGORY{1 if which == 'Primary' else 2} 를 넣어 주세요. "
+                            f"{label} 목록: {', '.join(names)}")
+        opt = self.page.get_by_role("option", name=wanted, exact=True)
+        if not opt.count():
+            opt = self.page.get_by_text(wanted, exact=True)
+        vis = [opt.nth(i) for i in range(opt.count()) if opt.nth(i).is_visible()]
+        if not vis:
+            self.shot(f"category-{which}")
+            raise ClipError(f"[{self.name}] {label} 카테고리 '{wanted}' 가 없습니다. 목록: {', '.join(names)}")
+        vis[-1].click()
+        self.page.wait_for_timeout(800)
+
+    def choose_category(self, cat1: str, cat2: str) -> None:
+        self._pick("Primary", cat1)
+        sec = self.page.locator("button[class*=dropdownSecondary]").first
+        if sec.count() and sec.is_enabled():
+            self._pick("Secondary", cat2)
+
+    def ready_to_submit(self) -> None:
+        btn = self._submit_button()
+        if btn is None or not btn.is_enabled():
+            self.dump("submit-disabled")
+            raise ClipError(f"[{self.name}] 필수 항목이 비어 등록 버튼이 눌리지 않습니다. logs 캡처를 확인해 주세요.")
+        self.shot("ready")
 
     def _submit_button(self):
         p = self.page

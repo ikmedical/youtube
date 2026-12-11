@@ -90,9 +90,12 @@ def cmd_probe(no: int, video: str | None) -> int:
         if video:
             b.open_upload_form(video)
             try:
-                b.fill("테스트 제목 (등록 안 함)", "테스트 설명")
+                b.fill("테스트 (등록 안 함)", "테스트 설명")
+                b.wait_upload_done()
+                b.choose_cover()
+                b.choose_category(os.environ.get("NAVER_CATEGORY1", ""), os.environ.get("NAVER_CATEGORY2", ""))
             except Exception as e:  # noqa: BLE001
-                print("입력칸 찾기 실패:", e)
+                print("확인 실패:", e)
             b.dump("probe-filled")
         else:
             b.dump("home")
@@ -182,6 +185,9 @@ def cmd_run(test: str | None, only: list[int] | None, no_submit: bool, now_flag:
                     b.open_upload_form(path)
                     b.fill(title, cfg.description)
                     b.wait_upload_done()
+                    b.choose_cover()
+                    b.choose_category(os.environ.get("NAVER_CATEGORY1", ""), os.environ.get("NAVER_CATEGORY2", ""))
+                    b.ready_to_submit()
                     wait_s = (due - datetime.now(tz)).total_seconds()
                     if wait_s > 0:
                         log.info("[%s] 준비 완료. %s 까지 %d분 대기", name, due.strftime("%H:%M"), int(wait_s // 60) + 1)
