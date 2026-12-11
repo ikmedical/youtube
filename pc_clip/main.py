@@ -57,8 +57,14 @@ def set_config_values(values: dict[str, str], path: str = CONFIG_PATH) -> None:
         f.write("\n".join(lines) + "\n")
 
 
+DEFAULT_ACCOUNTS = "청주중앙포낙,서초포낙"  # login1 = 청주중앙포낙(@cjphonak), login2 = 서초포낙(@seochophonak_)
+
+
 def accounts() -> list[str]:
-    return [a.strip() for a in os.environ.get("NAVER_ACCOUNTS", "계정1,계정2").split(",") if a.strip()]
+    raw = os.environ.get("NAVER_ACCOUNTS", "").strip()
+    if not raw or raw.replace(" ", "") == "계정1,계정2":  # 설정 예시 그대로면 기본 별칭
+        raw = DEFAULT_ACCOUNTS
+    return [a.strip() for a in raw.split(",") if a.strip()]
 
 
 def browser_channel() -> str:
@@ -175,6 +181,7 @@ def cmd_run(test: str | None, only: list[int] | None, no_submit: bool, now_flag:
     tmpdir = tempfile.mkdtemp(prefix="clip-")
     path = os.path.join(tmpdir, r.get("file_name") or "clip.mp4")
     errors: list[str] = []
+    links: dict[str, str] = {}
     login_needed = False
     try:
         Drive(dcreds).download(r.get("drive_file_id"), path)
@@ -197,6 +204,7 @@ def cmd_run(test: str | None, only: list[int] | None, no_submit: bool, now_flag:
                         log.info("[%s] --no-submit: 등록 버튼은 누르지 않았습니다. (%s)", name, b.log_dir)
                         continue
                     url = b.submit()
+                links[name] = url
                 done.append(name)
                 r.set("nc_accounts", ",".join(done))
                 sheet.save_fields(r, NC_FIELDS)
@@ -225,10 +233,12 @@ def cmd_run(test: str | None, only: list[int] | None, no_submit: bool, now_flag:
     sheet.save_fields(r, NC_FIELDS)
     if errors:
         hint = "\n로그인이 풀렸습니다. PC 의 naver-clip 폴더에서 login 파일을 실행해 다시 로그인해 주세요." if login_needed else ""
-        chat.send(f"❌ *네이버 클립 업로드 실패*\n{title}\n" + "\n".join(errors) + hint
+        ok = "".join(f"\n✔ {n}: {links.get(n, '')}" for n in links)
+        chat.send(f"❌ *네이버 클립 업로드 실패*\n{title}{ok}\n" + "\n".join(errors) + hint
                   + "\n내일 같은 시각에 남은 계정을 다시 시도합니다.", mention=True)
         return 1
-    chat.send(f"{title}\n네이버 클립 업로드 완료: {', '.join(done)}")
+    lines = [f"• {n}" + (f": {links[n]}" if links.get(n) else "") for n in done if n in links]
+    chat.send(f"{title}\n네이버 클립 업로드 완료\n" + "\n".join(lines))
     return 0
 
 

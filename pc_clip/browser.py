@@ -346,4 +346,12 @@ class ClipBrowser:
         err = p.get_by_text(re.compile(r"실패|오류|다시 시도")).count()
         if err:
             raise ClipError(f"[{self.name}] 등록 후 오류 문구가 보입니다. logs 캡처를 확인해 주세요.")
-        return p.url if p.url != before else ""
+        return self.profile_url()
+
+    def profile_url(self) -> str:
+        """이 계정의 클립 채널 주소 (예: https://clip.naver.com/@아이디)"""
+        try:
+            m = re.search(r"https://clip\.naver\.com/@[\w.\-]+", self.page.content())
+            return m.group(0) if m else ""
+        except Exception:  # noqa: BLE001
+            return ""
