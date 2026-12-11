@@ -122,6 +122,13 @@ def _naver_cfg(force: bool, dry_run: bool):
     cfg.force = force
     cfg.dry_run = dry_run
     cfg.accounts = accounts()
+    # 여러 줄 설명은 description.txt (메모장으로 편집)에 넣는 게 편하다. 내용이 있으면 NAVER_DESCRIPTION 보다 우선
+    desc_path = os.path.join(BASE_DIR, "description.txt")
+    if os.path.exists(desc_path):
+        text = open(desc_path, encoding="utf-8-sig").read().strip()
+        if text:
+            cfg.description = text
+    log.info("설명 문구: %s", (cfg.description[:40] + "…") if cfg.description else "(없음 - 제목만 들어감)")
     cfg.validate()
     return cfg
 
