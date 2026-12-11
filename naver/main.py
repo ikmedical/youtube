@@ -34,7 +34,8 @@ log = logging.getLogger("naver")
 CLIP_UPLOAD_URL = "https://clipcreators.naver.com/"
 WEEKDAYS = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"]
 WEEKDAYS_KO = ["월", "화", "수", "목", "금", "토", "일"]
-NC_FIELDS = ["nc_status", "nc_planned_date", "nc_notified_at"]
+NC_FIELDS = ["nc_status", "nc_planned_date", "nc_notified_at", "nc_accounts", "nc_error"]
+RETRY_STATUSES = {"failed", "partial"}  # PC 업로드가 실패·일부 실패한 행은 다음 날 다시 대상
 
 
 def _env(name: str, default: str = "") -> str:
@@ -138,7 +139,7 @@ def candidates(rows: list[Row], cfg: NaverConfig, tz: ZoneInfo, now: datetime) -
     for r in rows:
         if r.status != "success" or not r.get("youtube_video_id"):
             continue  # 아직 유튜브에 안 올라감
-        if r.get("nc_status").strip():
+        if r.get("nc_status").strip() and r.get("nc_status").strip().lower() not in RETRY_STATUSES:
             continue  # 이미 알림 보냄(notified) / 직접 처리(done, skip 등)
         yt_at = parse_local(r.get("publish_at"), tz) or parse_local(r.get("finished_at"), tz) or now
         if start and yt_at.date() < start:

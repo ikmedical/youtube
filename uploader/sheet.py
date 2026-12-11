@@ -44,10 +44,12 @@ HEADERS = [
     "ig_media_id",
     "ig_url",
     "ig_error",
-    # --- 네이버 클립 (naver/ 작업이 기록. 업로드는 사람이 직접 → 알림 보낸 기록만) ---
+    # --- 네이버 클립 (naver/ 알림 작업 또는 pc_clip/ PC 업로드 프로그램이 기록) ---
     "nc_status",
     "nc_planned_date",
     "nc_notified_at",
+    "nc_accounts",  # (PC 자동 업로드) 업로드 끝난 계정 이름, 쉼표 구분
+    "nc_error",
 ]
 COL = {name: i for i, name in enumerate(HEADERS)}
 

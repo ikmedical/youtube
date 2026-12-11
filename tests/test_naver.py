@@ -35,7 +35,7 @@ def at(s):
 
 def test_col_letter():
     assert col_letter(0) == "A" and col_letter(25) == "Z" and col_letter(26) == "AA"
-    assert HEADERS[-3:] == nm.NC_FIELDS
+    assert HEADERS[-5:] == nm.NC_FIELDS
     assert COL["ig_error"] == 23  # 기존 칸 위치 유지 (인스타 작업과 호환)
 
 
