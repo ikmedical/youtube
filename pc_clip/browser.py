@@ -26,6 +26,24 @@ TITLE_HINTS = ["제목"]
 DESC_HINTS = ["설명", "내용", "본문", "소개"]
 
 
+MAX_HASHTAGS = 5  # 클립 설명은 해시태그 5개까지만 받는다 (넘으면 입력 자체가 안 됨)
+HASHTAG_RE = re.compile(r"(?<!\S)#[^\s#]+")
+
+
+def limit_hashtags(text: str, limit: int = MAX_HASHTAGS) -> str:
+    """해시태그를 앞에서부터 limit 개만 남기고 나머지는 지운다."""
+    count = 0
+
+    def keep(m):
+        nonlocal count
+        count += 1
+        return m.group(0) if count <= limit else ""
+
+    out = HASHTAG_RE.sub(keep, text)
+    out = "\n".join(re.sub(r"[ \t]{2,}", " ", line).rstrip() for line in out.splitlines())
+    return out.strip()
+
+
 class ClipError(Exception):
     def __init__(self, msg: str, login_needed: bool = False):
         super().__init__(msg)
@@ -207,7 +225,7 @@ class ClipBrowser:
     # ---- 클립 크리에이터 업로드 화면 (2026-12 기준: 제목 칸 없음, 설명·커버·카테고리 필수) ----
     def fill(self, title: str, description: str) -> None:
         """설명 칸에 '제목 + 빈 줄 + 공통 설명'을 넣고, 실제로 들어갔는지 확인한다. (클립 업로드 화면에는 제목 칸이 없다)"""
-        text = (title if not description else f"{title}\n\n{description}")[:3000]
+        text = limit_hashtags(title if not description else f"{title}\n\n{description}")[:3000]
         loc = self.page.locator("textarea#content-description, textarea[name=description]")
         d = loc.first if loc.count() else self._field(DESC_HINTS + TITLE_HINTS, multiline=True)
         if d is None:
@@ -303,7 +321,8 @@ class ClipBrowser:
         if not vis:
             self.shot(f"category-{which}")
             raise ClipError(f"[{self.name}] {label} 카테고리 '{wanted}' 가 없습니다. 목록: {', '.join(names)}")
-        vis[-1].click()
+        # 위쪽 고정 머리글이 가려 클릭이 막히는 경우가 있어 요소에 직접 클릭 이벤트를 보낸다
+        vis[-1].evaluate("e => e.click()")
         self.page.wait_for_timeout(800)
 
     def _category_chosen(self) -> bool:
