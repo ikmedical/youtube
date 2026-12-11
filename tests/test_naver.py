@@ -123,3 +123,10 @@ def test_run_sends_and_records(monkeypatch):
     assert slept and 590 <= slept[0] <= 600
     assert "제목2" in chat.sent[0][0] and chat.sent[0][1]
     assert sheet.saved[0][0] == 2 and sheet.saved[0][2][:2] == ["notified", "2026-12-14"]
+
+
+def test_manual_run_before_slot_does_not_block_daily():
+    rows = [row(2, "2026-12-14 08:00", nc="success", nc_notified_at="2026-12-14 06:30:00"),
+            row(3, "2026-12-15 08:00")]
+    items, _, _ = nm.plan(rows, cfg(), TZ, at("2026-12-14 07:50"))
+    assert [i.row.row_number for i in items] == [3]

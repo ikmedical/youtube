@@ -173,10 +173,12 @@ def plan(rows: list[Row], cfg: NaverConfig, tz: ZoneInfo, now: datetime) -> tupl
             return [], None, "오늘은 주간 알림 요일이 아님"
         if now < slot - timedelta(minutes=cfg.max_wait_minutes):
             return [], None, f"{cfg.reminder_time} 전"
+        window_start = slot - timedelta(minutes=cfg.max_wait_minutes)
         for r in rows:
             sent = parse_local(r.get("nc_notified_at"), tz)
-            if sent and sent.date() == today:
-                return [], None, "오늘 이미 알림 보냄"
+            # 정해진 시각 전에 수동으로(테스트) 올린 것은 세지 않는다 → 그날 정시 실행도 그대로 진행
+            if sent and sent.date() == today and sent >= window_start:
+                return [], None, "오늘 이미 처리함"
     n_days = 7 if cfg.mode == "weekly" else 1
     first = today
     if cfg.mode == "weekly":
