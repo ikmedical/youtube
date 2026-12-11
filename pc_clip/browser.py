@@ -286,6 +286,12 @@ class ClipBrowser:
             opt = self.page.get_by_text(wanted, exact=True)
         vis = [opt.nth(i) for i in range(opt.count()) if opt.nth(i).is_visible()]
         if not vis:
+            # 정확히 같은 이름이 없으면 이름에 포함된 것 (예: '건강' → '건강·의학')
+            near = [n for n in names if wanted in n]
+            if near:
+                o = self.page.get_by_text(near[0], exact=True)
+                vis = [o.nth(i) for i in range(o.count()) if o.nth(i).is_visible()]
+        if not vis:
             self.shot(f"category-{which}")
             raise ClipError(f"[{self.name}] {label} 카테고리 '{wanted}' 가 없습니다. 목록: {', '.join(names)}")
         vis[-1].click()

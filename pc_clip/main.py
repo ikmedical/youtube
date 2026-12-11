@@ -93,7 +93,7 @@ def cmd_probe(no: int, video: str | None) -> int:
                 b.fill("테스트 (등록 안 함)", "테스트 설명")
                 b.wait_upload_done()
                 b.choose_cover()
-                b.choose_category(os.environ.get("NAVER_CATEGORY1", ""), os.environ.get("NAVER_CATEGORY2", ""))
+                b.choose_category(os.environ.get("NAVER_CATEGORY1", "건강"), os.environ.get("NAVER_CATEGORY2", "의학"))
             except Exception as e:  # noqa: BLE001
                 print("확인 실패:", e)
             b.dump("probe-filled")
@@ -186,7 +186,7 @@ def cmd_run(test: str | None, only: list[int] | None, no_submit: bool, now_flag:
                     b.fill(title, cfg.description)
                     b.wait_upload_done()
                     b.choose_cover()
-                    b.choose_category(os.environ.get("NAVER_CATEGORY1", ""), os.environ.get("NAVER_CATEGORY2", ""))
+                    b.choose_category(os.environ.get("NAVER_CATEGORY1", "건강"), os.environ.get("NAVER_CATEGORY2", "의학"))
                     b.ready_to_submit()
                     wait_s = (due - datetime.now(tz)).total_seconds()
                     if wait_s > 0:
