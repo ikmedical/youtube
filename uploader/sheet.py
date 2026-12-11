@@ -44,9 +44,25 @@ HEADERS = [
     "ig_media_id",
     "ig_url",
     "ig_error",
+    # --- 네이버 클립 (naver/ 작업이 기록. 업로드는 사람이 직접 → 알림 보낸 기록만) ---
+    "nc_status",
+    "nc_planned_date",
+    "nc_notified_at",
 ]
 COL = {name: i for i, name in enumerate(HEADERS)}
-LAST_COL = chr(ord("A") + len(HEADERS) - 1)  # 'X'
+
+
+def col_letter(index: int) -> str:
+    """0-based 열 번호 → A, B, ..., Z, AA, AB ..."""
+    out = ""
+    n = index + 1
+    while n:
+        n, r = divmod(n - 1, 26)
+        out = chr(ord("A") + r) + out
+    return out
+
+
+LAST_COL = col_letter(len(HEADERS) - 1)  # 'Z'
 
 RETRYABLE = {"failed", "queued"}
 DONE = {"success", "skip"}
@@ -226,6 +242,19 @@ class Sheet:
             rn = self._next_row
         self._next_row = rn + 1
         return Row(rn, [""] * len(HEADERS))
+
+    def save_fields(self, row: Row, names: list[str]) -> None:
+        """지정한 (연속된) 칸만 저장. 다른 작업(인스타 등)이 같은 행의 다른 칸을 동시에 써도 덮어쓰지 않게."""
+        idx = sorted(COL[n] for n in names)
+        if idx != list(range(idx[0], idx[-1] + 1)):
+            raise ValueError("save_fields 는 연속된 칸만 저장할 수 있습니다.")
+        vals = [row.values[i] if i < len(row.values) else "" for i in idx]
+        self.svc.spreadsheets().values().update(
+            spreadsheetId=self.id,
+            range=f"'{self.tab}'!{col_letter(idx[0])}{row.row_number}:{col_letter(idx[-1])}{row.row_number}",
+            valueInputOption="RAW",
+            body={"values": [vals]},
+        ).execute(num_retries=GOOGLE_API_RETRIES)
 
     def save(self, row: Row) -> None:
         vals = (row.values + [""] * len(HEADERS))[: len(HEADERS)]

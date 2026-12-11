@@ -316,3 +316,47 @@ py -m uploader.get_refresh_token --client-secret client_secret.json --for drive
 ## 인스타그램 릴스 자동 게시
 
 인스타그램 릴스 게시와 토큰 연장은 [ikmedical/instagram](https://github.com/ikmedical/instagram) 저장소로 옮겼습니다. 설정은 그 저장소의 `docs/REELS.md` 를 보세요. 시트의 `shorts` 탭 `ig_*` 칸은 그 작업이 계속 씁니다.
+
+---
+
+## 네이버 클립 업로드 알림 (반자동)
+
+네이버 클립은 **공식 업로드 API 가 없습니다.** 브라우저 자동화는 계정 보호조치·정지 위험이 있어 쓰지 않고, 대신 **"숏츠 → 네이버 클립 업로드 알림"** 작업(`.github/workflows/shorts-to-naver-clip.yml`)이 올릴 영상을 Google Chat 으로 알려 주면 사람이 직접 두 계정에 올립니다.
+
+- **언제**: 매일 08:00 (한국). 30분마다 확인하다가 08:00 이 가까우면 미리 시작해 정각에 보냅니다. 하루 한 번만.
+- **무엇을**: 시트 `shorts` 탭에서 유튜브 업로드가 끝난 숏츠 중, 인스타와 같은 규칙으로 1개
+  - 그날 유튜브에 공개되는 숏츠 우선, 없으면 남은 것 중 공개일이 가장 이른 것
+  - `NAVER_START_DATE`(기본 2026-12-12) 전에 공개된 숏츠는 제외
+- **알림 내용**: 제목, 공통 설명(`NAVER_DESCRIPTION`), 영상 다운로드 링크(구글 드라이브), 클립 업로드 주소 <https://clipcreators.naver.com/>
+- **시트 기록** (`shorts` 탭 맨 끝 칸)
+
+| 칸 | 의미 |
+|---|---|
+| `nc_status` | `notified` = 알림 보냄. 비우면 다시 대상이 되고, `skip` 이면 제외 |
+| `nc_planned_date` | 올릴 날짜 |
+| `nc_notified_at` | 알림 보낸 시각 |
+
+### 주간 예약 모드 (선택)
+
+클립 크리에이터 PC 웹은 **예약 등록**이 됩니다. `NAVER_REMINDER_MODE` 를 `weekly` 로 하면 매주 `NAVER_WEEKLY_DAY`(기본 월요일) 08:00 에 **앞으로 7일 치 목록(날짜별 1개)** 을 한 번에 보내므로, 두 계정에 일주일 치를 한꺼번에 예약해 두면 됩니다.
+
+### 설정
+
+**Secrets** (선택)
+- `NAVER_CHAT_WEBHOOK_URL` : 네이버 클립 알림을 받을 Chat 스페이스 웹훅. 비우면 `GOOGLE_CHAT_WEBHOOK_URL`
+
+**Variables** (모두 선택)
+| 이름 | 기본값 | 설명 |
+|---|---|---|
+| `NAVER_DESCRIPTION` | (빈 값) | 클립 설명·해시태그. 여러 줄 가능 |
+| `NAVER_ACCOUNTS` | `계정1,계정2` | 알림에 표시할 두 계정 이름 |
+| `NAVER_REMINDER_MODE` | `daily` | `daily` 매일 1개 / `weekly` 주 1회 7일 치 |
+| `NAVER_REMINDER_TIME` | `08:00` | 알림 시각 |
+| `NAVER_WEEKLY_DAY` | `MON` | 주간 모드 요일 (`MON`~`SUN`) |
+| `NAVER_START_DATE` | `2026-12-12` | 이 날짜부터 알림 시작 |
+| `NAVER_CHAT_MENTIONS` | `CHAT_MENTIONS` 값 | 알림에 태그할 사람 |
+| `NAVER_CHAT_LABEL` | `네이버 클립` | 알림 머리말 |
+
+**수동 실행**: Actions → "숏츠 → 네이버 클립 업로드 알림" → Run workflow
+- `dry_run` 체크: 알림 없이 대상만 로그로 확인
+- `force` 체크: 시간·요일과 관계없이 지금 바로 알림
