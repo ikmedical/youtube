@@ -220,25 +220,23 @@ class ClipBrowser:
         d.fill(text[:3000])
         self.shot("filled")
 
-    def _encoding(self) -> bool:
-        p = self.page
-        prog = p.locator("[class*=progressSection], [class*=progressCard]")
-        if prog.count() and prog.first.is_visible():
-            return True
-        if p.locator("[class*=coverSkeleton]").count():
-            return True
-        return bool(p.get_by_text(re.compile(r"인코딩 중|업로드 중|진행 중")).count())
+    def _covers_loading(self) -> bool:
+        return bool(self.page.locator("[class*=coverSkeleton]").count())
 
-    def wait_upload_done(self, timeout_s: int = 1200) -> None:
-        """영상 전송·인코딩이 끝나 커버 후보가 나올 때까지 기다린다."""
+    def wait_upload_done(self, timeout_s: int = 900) -> None:
+        """커버 후보가 만들어지고 등록 버튼이 눌릴 수 있을 때까지 기다린다.
+
+        오른쪽 '인코딩 중 0%' 카드는 등록 후에도 서버에서 계속 진행되므로 기다리지 않는다.
+        """
         end = time.time() + timeout_s
         while time.time() < end:
-            if not self._encoding():
-                self.page.wait_for_timeout(2000)
+            btn = self._submit_button()
+            if not self._covers_loading() and btn is not None and btn.is_enabled():
+                self.page.wait_for_timeout(1500)
                 return
-            time.sleep(5)
-        self.shot("upload-timeout")
-        raise ClipError(f"[{self.name}] 영상 인코딩이 {timeout_s // 60}분 안에 끝나지 않았습니다.")
+            time.sleep(3)
+        self.dump("upload-timeout")
+        raise ClipError(f"[{self.name}] 영상 전송이 {timeout_s // 60}분 안에 끝나지 않았습니다.")
 
     def choose_cover(self) -> None:
         """자동으로 만들어진 커버 후보 중 첫 번째를 고른다."""
