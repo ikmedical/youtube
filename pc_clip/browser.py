@@ -364,6 +364,63 @@ class ClipBrowser:
             self.page.wait_for_timeout(2000)
         raise last or ClipError(f"[{self.name}] 카테고리를 고르지 못했습니다.")
 
+    # ---- 정보 태그 > 장소 (네이버 플레이스 '클립' 탭에 노출되려면 필요) ----
+    def _visible(self, loc):
+        return [loc.nth(i) for i in range(min(loc.count(), 30)) if loc.nth(i).is_visible()]
+
+    def add_place(self, query: str) -> bool:
+        """'장소' 태그 버튼 → 검색 → 이름이 맞는 첫 결과 선택. 실패해도 업로드는 계속한다(False 반환)."""
+        if not query:
+            return False
+        p = self.page
+        try:
+            btn = p.locator("button[class*=tagBtn]", has_text="장소")
+            vis = self._visible(btn)
+            if not vis:
+                vis = self._visible(p.get_by_role("button", name="장소", exact=True))
+            if not vis:
+                raise ClipError("'장소' 버튼을 찾지 못했습니다.")
+            vis[0].evaluate("e => e.click()")
+            p.wait_for_timeout(2000)
+            self.dump("place-open")
+            scope = p.get_by_role("dialog").last if p.get_by_role("dialog").count() else p
+            inputs = self._visible(scope.locator("input[type=search], input[type=text], input:not([type])"))
+            if not inputs:
+                raise ClipError("장소 검색칸을 찾지 못했습니다.")
+            box = inputs[-1]
+            box.click()
+            box.fill(query)
+            box.press("Enter")
+            p.wait_for_timeout(3000)
+            self.dump("place-search")
+            # 검색어 핵심 단어(마지막 단어, 예: '청주중앙점')가 들어간 결과를 고른다
+            key = query.split()[-1]
+            results = [r for r in self._visible(scope.get_by_text(key)) if len(r.inner_text().strip()) <= 60]
+            results = [r for r in results if r.evaluate("e => !(e.tagName === 'INPUT' || e.closest('input'))")]
+            if not results:
+                raise ClipError(f"'{query}' 검색 결과가 없습니다.")
+            results[0].evaluate("e => (e.closest('button,li,[role=option],[role=button],label') || e).click()")
+            p.wait_for_timeout(1500)
+            # 확인/추가 버튼이 있는 경우
+            for t in ("확인", "추가", "완료", "선택", "등록"):
+                b = self._visible(scope.get_by_role("button", name=t, exact=True))
+                if b:
+                    b[-1].evaluate("e => e.click()")
+                    p.wait_for_timeout(1500)
+                    break
+            self.dump("place-done")
+            log.info("[%s] 장소 태그: %s", self.name, query)
+            return True
+        except Exception as e:  # noqa: BLE001
+            log.warning("[%s] 장소 태그 실패 (%s) - 장소 없이 계속합니다.", self.name, e)
+            self.dump("place-failed")
+            try:
+                p.keyboard.press("Escape")
+                p.wait_for_timeout(800)
+            except Exception:  # noqa: BLE001
+                pass
+            return False
+
     def ready_to_submit(self) -> None:
         d = self.page.locator("textarea#content-description, textarea[name=description]")
         if d.count() and len(d.first.input_value().strip()) < 10:

@@ -57,7 +57,14 @@ def set_config_values(values: dict[str, str], path: str = CONFIG_PATH) -> None:
         f.write("\n".join(lines) + "\n")
 
 
-DEFAULT_ACCOUNTS = "청주중앙포낙,서초포낙"  # login1 = 청주중앙포낙(@cjphonak), login2 = 서초포낙(@seochophonak_)
+DEFAULT_ACCOUNTS = "청주중앙포낙,서초포낙"
+# 계정별로 '장소' 태그에 검색할 네이버 플레이스 이름 (NAVER_PLACES 로 바꿀 수 있음, 쉼표 구분)
+DEFAULT_PLACES = "포낙보청기 청주중앙점,포낙보청기 서초점"
+
+
+def places() -> list[str]:
+    raw = os.environ.get("NAVER_PLACES", "").strip() or DEFAULT_PLACES
+    return [a.strip() for a in raw.split(",")]  # login1 = 청주중앙포낙(@cjphonak), login2 = 서초포낙(@seochophonak_)
 
 
 def accounts() -> list[str]:
@@ -190,6 +197,7 @@ def cmd_run(test: str | None, only: list[int] | None, no_submit: bool, now_flag:
     path = os.path.join(tmpdir, "clip" + (os.path.splitext(r.get("file_name"))[1] or ".mp4"))
     errors: list[str] = []
     links: dict[str, str] = {}
+    place_warn: list[str] = []
     login_needed = False
     try:
         Drive(dcreds).download(r.get("drive_file_id"), path)
@@ -201,7 +209,10 @@ def cmd_run(test: str | None, only: list[int] | None, no_submit: bool, now_flag:
                     b.wait_upload_done()
                     b.choose_cover()
                     b.choose_category(os.environ.get("NAVER_CATEGORY1", "건강"), os.environ.get("NAVER_CATEGORY2", "의학"))
-                    b.fill(title, cfg.description)  # 커버·카테고리 뒤에 넣어야 화면이 다시 그려져도 지워지지 않음
+                    pl = places()
+                    if no - 1 < len(pl) and pl[no - 1] and not b.add_place(pl[no - 1]):
+                        place_warn.append(f"{name}: 장소 태그 실패 ({pl[no - 1]})")
+                    b.fill(title, cfg.description)  # 커버·카테고리·장소 뒤에 넣어야 화면이 다시 그려져도 지워지지 않음
                     b.ready_to_submit()
                     wait_s = (due - datetime.now(tz)).total_seconds()
                     if wait_s > 0:
@@ -246,7 +257,8 @@ def cmd_run(test: str | None, only: list[int] | None, no_submit: bool, now_flag:
                   + "\n내일 같은 시각에 남은 계정을 다시 시도합니다.", mention=True)
         return 1
     lines = [f"• {n}" + (f": {links[n]}" if links.get(n) else "") for n in done if n in links]
-    chat.send(f"{title}\n네이버 클립 업로드 완료\n" + "\n".join(lines))
+    warn = ("\n⚠️ " + " / ".join(place_warn)) if place_warn else ""
+    chat.send(f"{title}\n네이버 클립 업로드 완료\n" + "\n".join(lines) + warn)
     return 0
 
 
