@@ -399,26 +399,48 @@ class ClipBrowser:
             results = [r for r in results if r.evaluate("e => !(e.tagName === 'INPUT' || e.closest('input'))")]
             if not results:
                 raise ClipError(f"'{query}' 검색 결과가 없습니다.")
-            results[0].evaluate("e => (e.closest('button,li,[role=option],[role=button],label') || e).click()")
+            # 결과 카드 안의 '선택' 버튼이 있으면 그걸, 없으면 결과 자체를 누른다
+            results[0].evaluate("""e => {
+                let n = e;
+                for (let i = 0; i < 6 && n; i++, n = n.parentElement) {
+                    const b = [...n.querySelectorAll('button')].find(x => x.innerText.trim() === '선택');
+                    if (b) { b.click(); return; }
+                }
+                (e.closest('button,li,[role=option],[role=button],label') || e).click();
+            }""")
             p.wait_for_timeout(1500)
+            # 방문 기록이 있는 플레이스는 '방문 인증' 창이 뜬다 → 인증 없이 태그
+            skip = self._visible(p.get_by_role("button", name="인증없이 태그하기"))
+            if skip:
+                skip[-1].evaluate("e => e.click()")
+                p.wait_for_timeout(1500)
             # 확인/추가 버튼이 있는 경우
-            for t in ("확인", "추가", "완료", "선택", "등록"):
+            for t in ("확인", "추가", "완료", "등록"):
                 b = self._visible(scope.get_by_role("button", name=t, exact=True))
                 if b:
                     b[-1].evaluate("e => e.click()")
                     p.wait_for_timeout(1500)
                     break
             self.dump("place-done")
+            # 장소 창이 아직 열려 있으면 실패로 보고 닫는다 (다음 단계 클릭이 막히지 않게)
+            if self._visible(p.get_by_role("button", name="인증없이 태그하기")) or (
+                    p.get_by_role("dialog").count() and p.get_by_role("dialog").last.is_visible()):
+                raise ClipError("장소 창이 닫히지 않았습니다.")
             log.info("[%s] 장소 태그: %s", self.name, query)
             return True
         except Exception as e:  # noqa: BLE001
             log.warning("[%s] 장소 태그 실패 (%s) - 장소 없이 계속합니다.", self.name, e)
             self.dump("place-failed")
-            try:
-                p.keyboard.press("Escape")
-                p.wait_for_timeout(800)
-            except Exception:  # noqa: BLE001
-                pass
+            for _ in range(3):
+                try:
+                    close = self._visible(p.locator("[role=dialog] button[aria-label*=닫기]"))
+                    if close:
+                        close[-1].evaluate("e => e.click()")
+                    else:
+                        p.keyboard.press("Escape")
+                    p.wait_for_timeout(800)
+                except Exception:  # noqa: BLE001
+                    pass
             return False
 
     def ready_to_submit(self) -> None:
