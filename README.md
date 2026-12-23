@@ -17,7 +17,8 @@ Google 공유 드라이브 폴더에 올라온 새 영상을 **YouTube 에 자�
   - `.github/workflows/setup-sheet.yml` : 관리 시트 최초 생성
   - `.github/workflows/test-chat.yml` : Google Chat 알림·태그 테스트
   - `.github/workflows/shorts-to-youtube.yml` : 숏츠 업로드 (매일 08:00 예약)
-- 코드: `uploader/` (유튜브, Python)
+  - `.github/workflows/shorts-to-naver-clip.yml` : 네이버 클립에 올릴 숏츠를 매일 08:00 Chat 으로 알림 (업로드는 직접)
+- 코드: `uploader/` (유튜브, Python), `naver/` (네이버 클립 알림)
 - 인스타그램 릴스 게시는 [ikmedical/instagram](https://github.com/ikmedical/instagram) 저장소로 옮겼습니다.
 - 테스트: `python -m pytest tests`
 
