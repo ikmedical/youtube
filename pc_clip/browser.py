@@ -125,8 +125,20 @@ class ClipBrowser:
             log.warning("화면 저장 실패 %s: %s", label, e)
 
     # ---------- 로그인 ----------
+    def goto(self, url: str, tries: int = 4) -> None:
+        """네이버 화면이 잠깐 늦게 뜨는 경우가 있어, 시간 초과면 기다렸다가 몇 번 더 엽니다."""
+        for i in range(1, tries + 1):
+            try:
+                self.page.goto(url, wait_until="domcontentloaded", timeout=60_000)
+                return
+            except Exception as e:  # noqa: BLE001
+                if i == tries or "Timeout" not in type(e).__name__ + str(e)[:50]:
+                    raise
+                log.warning("[%s] %s 열기 시간 초과 (%d/%d), %d초 뒤 다시 시도", self.name, url, i, tries, 30 * i)
+                self.page.wait_for_timeout(30_000 * i)
+
     def is_logged_in(self) -> bool:
-        self.page.goto(HOME_URL, wait_until="domcontentloaded")
+        self.goto(HOME_URL)
         self.page.wait_for_timeout(3000)
         if "nid.naver.com" in self.page.url:
             return False
@@ -134,7 +146,7 @@ class ClipBrowser:
 
     def interactive_login(self, wait_minutes: int = 10) -> bool:
         """로그인 창을 띄우고 사람이 로그인할 때까지 기다린다."""
-        self.page.goto(LOGIN_URL, wait_until="domcontentloaded")
+        self.goto(LOGIN_URL)
         print(f"\n[{self.name}] 열린 창에서 네이버에 로그인해 주세요. ('로그인 상태 유지'를 꼭 켜 주세요)")
         end = time.time() + wait_minutes * 60
         while time.time() < end:
